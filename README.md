@@ -1,13 +1,17 @@
-# Optik Defter
+# Anableps
 
-Tarayıcıda çalışan, sıralı (sequential) optik tasarım uygulaması. iPad, bilgisayar ve telefonda çalışır; ana ekrana eklenince çevrimdışı da açılır.
+*keep your eyes peeled*
 
-- Gerçek ışın izleme: küresel, konik ve çift asferik yüzeyler, aynalar
-- Analizler: lens kesiti, spot, ray fan, OPD, FFT MTF, alan eğriliği, distorsiyon, yanal renk, Seidel
-- Malzemeler: Schott camları, Ge / Si / ZnSe / ZnS, CaF2, BaF2, safir, MgF2, erimiş silika, nd/vd model camı, özel Sellmeier
-- Çoklu konfigürasyon (zoom), sönümlü en küçük kareler optimizasyonu
-- Zemax .zmx içe / dışa aktarma
+A sequential lens-design app that runs in the browser. It works on iPad, desktop and phone, and opens offline once added to the home screen.
 
-Tasarımlar yalnızca kullanılan cihazın tarayıcısında saklanır; bu depoda tasarım verisi bulunmaz.
+- Real ray tracing: spherical, conic and even-asphere surfaces, mirrors
+- Analyses: lens layout, spot, ray fan, OPD, FFT MTF, field curvature, distortion, lateral color, Seidel
+- Materials: Schott glasses, Ge / Si / ZnSe / ZnS, CaF2, BaF2, sapphire, MgF2, fused silica, nd/vd model glass, custom Sellmeier
+- Multi-configuration (zoom), damped least-squares optimization
+- Zemax .zmx import / export
 
-Dosyalar: `engine.js` (hesap motoru), `app.js` (arayüz), `samples.js` (örnek tasarımlar), `sw.js` (çevrimdışı önbellek).
+Named after *Anableps*, the four-eyed fish, whose split pupils and egg-shaped lenses see above and below the water at the same time.
+
+Designs are stored only in the browser of the device in use; this repository holds no design data.
+
+Files: `engine.js` (optics engine), `app.js` (interface), `samples.js` (sample designs), `sw.js` (offline cache).

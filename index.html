@@ -1,45 +1,45 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Optik Defter</title>
-<meta name="claude:search" content="Tarayıcıda çalışan, Zemax benzeri sıralı optik tasarım uygulaması. Yüzey tablosuna yarıçap, kalınlık ve cam girilir; lens kesiti, spot diyagramı, ray fan, OPD, MTF, alan eğriliği, distorsiyon ve Seidel analizleri anında güncellenir. Görünür ve termal (LWIR/MWIR) camlar, zoom için çoklu konfigürasyon, sönümlü en küçük kareler optimizasyonu ve .zmx içe/dışa aktarma içerir. Beyaz zemin üzerinde lacivert ve kırmızı mürekkepli, bilimsel çizim görünümünde bir lens tasarım defteri.">
-<meta name="theme-color" content="#0b4f8a">
+<title>Anableps</title>
+<meta name="claude:search" content="Anableps: a sequential lens-design app that runs in the browser, named after the four-eyed fish. Enter radius, thickness and glass in a surface table; the lens layout, spot diagram, ray fan, OPD, MTF, field curvature, distortion and Seidel analyses update instantly. Includes visible, infrared and crystal materials, multi-configuration zoom, damped least-squares optimization and .zmx import/export. Opens with a short note on the four-eyed fish and the name. Navy and red ink on white, like a scientific drawing; the icon is two split-pupil eyes in round glasses over a sunset-and-sea horizon.">
+<meta name="theme-color" content="#1d3557">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Optik Defter">
+<meta name="apple-mobile-web-app-title" content="Anableps">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Literata:opsz,wght@7..72,600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Literata:opsz,wght@7..72,600;7..72,700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 16h26" class="ax"/><path d="M12 5c-4 6-4 16 0 22h3c3-6 3-16 0-22z" class="gl"/><path d="M3 10l9 2 3 1 14 3M3 22l9-2 3-1 14-3" class="ry"/></svg><span>Optik Defter</span></div>
-  <input id="dname" class="dname" aria-label="Tasarım adı" placeholder="Tasarım adı">
+  <button class="brand" id="bBrand" title="About Anableps"><img src="icon.svg" alt="" width="30" height="30"><span>Anableps</span></button>
+  <input id="dname" class="dname" aria-label="Design name" placeholder="Design name">
   <div class="tools">
-    <button id="bUndo" title="Geri al (Ctrl+Z)" aria-label="Geri al">↶</button>
-    <button id="bRedo" title="Yinele (Ctrl+Y)" aria-label="Yinele">↷</button>
-    <button id="bSave" class="pri">Kaydet</button>
-    <button id="bMenu" aria-haspopup="true" aria-expanded="false">Dosya ▾</button>
+    <button id="bUndo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+    <button id="bRedo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+    <button id="bSave" class="pri">Save</button>
+    <button id="bMenu" aria-haspopup="true" aria-expanded="false">File ▾</button>
     <div id="menu" class="menu" hidden>
-      <button data-act="new">Yeni tasarım</button>
-      <button data-act="samples">Örnek tasarımlar…</button>
-      <button data-act="lib">Kayıtlı tasarımlarım…</button>
-      <button data-act="saveas">Farklı kaydet</button>
+      <button data-act="new">New design</button>
+      <button data-act="samples">Sample designs…</button>
+      <button data-act="lib">My saved designs…</button>
+      <button data-act="saveas">Save as copy</button>
       <hr>
-      <button data-act="import">İçe aktar (.zmx / .json)…</button>
-      <button data-act="exportzmx">Dışa aktar: Zemax .zmx…</button>
-      <button data-act="exportjson">Dışa aktar: .json…</button>
-      <button data-act="exportpng">Lens kesiti resmi (.png)…</button>
+      <button data-act="import">Import (.zmx / .json)…</button>
+      <button data-act="exportzmx">Export: Zemax .zmx…</button>
+      <button data-act="exportjson">Export: .json…</button>
+      <button data-act="exportpng">Lens layout image (.png)…</button>
       <hr>
-      <button data-act="reverse">Sistemi ters çevir</button>
-      <button data-act="about">Hakkında / sınırlar</button>
+      <button data-act="reverse">Reverse system</button>
+      <button data-act="about">About Anableps / limits</button>
     </div>
   </div>
 </header>
@@ -49,23 +49,23 @@
 <main class="split" id="main">
   <section class="pane edit" id="paneEdit">
     <nav class="tabs" role="tablist" id="etabs">
-      <button role="tab" data-t="lens" class="on">Lens verisi</button>
-      <button role="tab" data-t="sys">Sistem</button>
-      <button role="tab" data-t="mc">Zoom / konfig</button>
-      <button role="tab" data-t="opt">Optimizasyon</button>
+      <button role="tab" data-t="lens" class="on">Lens data</button>
+      <button role="tab" data-t="sys">System</button>
+      <button role="tab" data-t="mc">Zoom / configs</button>
+      <button role="tab" data-t="opt">Optimize</button>
     </nav>
     <div class="pbody" id="ebody"></div>
   </section>
   <section class="pane ana" id="paneAna">
     <nav class="tabs" role="tablist" id="atabs">
-      <button role="tab" data-a="layout" class="on">Kesit</button>
+      <button role="tab" data-a="layout" class="on">Layout</button>
       <button role="tab" data-a="spot">Spot</button>
       <button role="tab" data-a="fan">Ray fan</button>
       <button role="tab" data-a="opd">OPD</button>
       <button role="tab" data-a="mtf">MTF</button>
-      <button role="tab" data-a="field">Alan / distorsiyon</button>
+      <button role="tab" data-a="field">Field / distortion</button>
       <button role="tab" data-a="seidel">Seidel</button>
-      <button role="tab" data-a="data">Veri</button>
+      <button role="tab" data-a="data">Data</button>
     </nav>
     <div class="abar" id="abar"></div>
     <div class="abody" id="abody"></div>
@@ -73,13 +73,13 @@
 </main>
 
 <nav class="mob" id="mob">
-  <button data-m="edit" class="on">Tasarım</button>
-  <button data-m="ana">Analiz</button>
+  <button data-m="edit" class="on">Design</button>
+  <button data-m="ana">Analysis</button>
 </nav>
 
 <div class="modal" id="modal" hidden>
   <div class="mbox" role="dialog" aria-modal="true" aria-labelledby="mtitle">
-    <div class="mhead"><h2 id="mtitle"></h2><button class="x" id="mclose" aria-label="Kapat">×</button></div>
+    <div class="mhead"><h2 id="mtitle"></h2><button class="x" id="mclose" aria-label="Close">×</button></div>
     <div class="mcont" id="mcont"></div>
   </div>
 </div>

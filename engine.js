@@ -1,6 +1,6 @@
-/* Optik Defter — hesap motoru
-   Sıralı (sequential) ışın izleme, paraksiyal hesap, analizler, DLS optimizasyon, ZMX okuma/yazma.
-   Birimler: uzunluk mm, dalga boyu µm, açı derece. */
+/* Anableps — optics engine
+   Sequential ray tracing, paraxial optics, analyses, DLS optimization, ZMX read/write.
+   Units: length mm, wavelength µm, angle degrees. */
 (function (root) {
 'use strict';
 
@@ -48,15 +48,15 @@ SCH('SF6', [1.72448482, 0.390104889, 1.04572858], [0.0134871947, 0.0569318095, 1
 SCH('N-SF10', [1.62153902, 0.256287842, 1.64447552], [0.0122241457, 0.0595736775, 147.468793]);
 SCH('N-SF11', [1.73759695, 0.313747346, 1.89878101], [0.013188707, 0.0623068142, 155.23629]);
 SCH('N-SF57', [1.87543831, 0.37375749, 2.30001797], [0.0141749518, 0.0640509927, 177.389795]);
-def('F_SILICA', 'Kristal / UV', [0.21, 3.71], sellmeier([0.6961663, 0.4079426, 0.8974794], sq([0.0684043, 0.1162414, 9.896161])));
-def('CAF2', 'Kristal / UV', [0.23, 9.7], sellmeier([0.5675888, 0.4710914, 3.8484723], sq([0.050263605, 0.1003909, 34.649040])));
-def('BAF2', 'Kristal / UV', [0.15, 15], sellmeier([0.643356, 0.506762, 3.8261], sq([0.057789, 0.10968, 46.3864])));
-def('MGF2', 'Kristal / UV', [0.2, 7], sellmeier([0.48755108, 0.39875031, 2.3120353], sq([0.04338408, 0.09461442, 23.793604])));
-def('SAPPHIRE', 'Kristal / UV', [0.2, 5.5], sellmeier([1.4313493, 0.65054713, 5.3414021], sq([0.0726631, 0.1193242, 18.028251])));
-def('GERMANIUM', 'Kızılötesi', [2, 14], l => { const l2 = l * l; return Math.sqrt(9.28156 + 6.72880 * l2 / (l2 - 0.44105) + 0.21307 * l2 / (l2 - 3870.1)); });
-def('SILICON', 'Kızılötesi', [1.36, 11], l => { const l2 = l * l; return Math.sqrt(11.6858 + 0.939816 / l2 + 0.00810461 * 1.22567 / (l2 - 1.22567)); });
-def('ZNSE', 'Kızılötesi', [0.55, 18], sellmeier([4.45813734, 0.467216334, 2.89566290], sq([0.200859853, 0.391371166, 47.1362108])));
-def('ZNS', 'Kızılötesi', [0.4, 13], l => { const l2 = l * l; return Math.sqrt(8.393 + 0.14383 / (l2 - 0.2421 * 0.2421) + 4430.99 / (l2 - 36.71 * 36.71)); }, 'ZNS_BROAD');
+def('F_SILICA', 'Crystal / UV', [0.21, 3.71], sellmeier([0.6961663, 0.4079426, 0.8974794], sq([0.0684043, 0.1162414, 9.896161])));
+def('CAF2', 'Crystal / UV', [0.23, 9.7], sellmeier([0.5675888, 0.4710914, 3.8484723], sq([0.050263605, 0.1003909, 34.649040])));
+def('BAF2', 'Crystal / UV', [0.15, 15], sellmeier([0.643356, 0.506762, 3.8261], sq([0.057789, 0.10968, 46.3864])));
+def('MGF2', 'Crystal / UV', [0.2, 7], sellmeier([0.48755108, 0.39875031, 2.3120353], sq([0.04338408, 0.09461442, 23.793604])));
+def('SAPPHIRE', 'Crystal / UV', [0.2, 5.5], sellmeier([1.4313493, 0.65054713, 5.3414021], sq([0.0726631, 0.1193242, 18.028251])));
+def('GERMANIUM', 'Infrared', [2, 14], l => { const l2 = l * l; return Math.sqrt(9.28156 + 6.72880 * l2 / (l2 - 0.44105) + 0.21307 * l2 / (l2 - 3870.1)); });
+def('SILICON', 'Infrared', [1.36, 11], l => { const l2 = l * l; return Math.sqrt(11.6858 + 0.939816 / l2 + 0.00810461 * 1.22567 / (l2 - 1.22567)); });
+def('ZNSE', 'Infrared', [0.55, 18], sellmeier([4.45813734, 0.467216334, 2.89566290], sq([0.200859853, 0.391371166, 47.1362108])));
+def('ZNS', 'Infrared', [0.4, 13], l => { const l2 = l * l; return Math.sqrt(8.393 + 0.14383 / (l2 - 0.2421 * 0.2421) + 4430.99 / (l2 - 36.71 * 36.71)); }, 'ZNS_BROAD');
 def('PMMA', 'Plastik (model)', [0.4, 1.0], modelFn(1.4917, 57.44));
 def('POLYCARB', 'Plastik (model)', [0.4, 1.0], modelFn(1.5855, 29.91));
 def('E48R', 'Plastik (model)', [0.4, 1.0], modelFn(1.5310, 56.04));
@@ -103,7 +103,7 @@ function glassInfo(mat) {
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
 function normalize(sys) {
-  sys.name = sys.name || 'Adsız tasarım';
+  sys.name = sys.name || 'Untitled design';
   sys.ap = sys.ap || { type: 'EPD', v: 10 };
   sys.fields = sys.fields || { type: 'angle', list: [{ v: 0, w: 1 }] };
   if (!sys.fields.list || !sys.fields.list.length) sys.fields.list = [{ v: 0, w: 1 }];
@@ -138,7 +138,7 @@ function build(sys, ci) {
     let t = +o.t || 0;
     if (i === 0 && (t >= 1e9 || !isFinite(t))) t = Infinity;
     const mat = resolveMat(o.mat, sys.mats);
-    if (!mat) err.push((i === 0 ? 'Nesne' : 'Yüzey ' + i) + ': bilinmeyen malzeme "' + o.mat + '"');
+    if (!mat) err.push((i === 0 ? 'Object' : 'Surface ' + i) + ': unknown material "' + o.mat + '"');
     const a = (o.a || []).map(v => +v || 0);
     s.push({ c, k: +o.k || 0, a, hasA: a.some(v => v !== 0), t, sd: +o.sd > 0 ? +o.sd : 0, sdFix: +o.sd > 0,
       mirror: !!(mat && mat.mirror), stop: !!o.stop, mat: mat || AIR, ts: o.ts || '' });
@@ -153,7 +153,7 @@ function build(sys, ci) {
     n.push(waves.map(l => g * med.n(l)));
   }
   for (let i = 0; i < N; i++) for (let w = 0; w < W; w++) if (!isFinite(n[i][w]) || Math.abs(n[i][w]) < 0.5) {
-    err.push('Yüzey ' + i + ': ' + waves[w] + ' µm için kırılma indisi hesaplanamadı'); n[i][w] = g;
+    err.push('Surface ' + i + ': refractive index could not be computed at ' + waves[w] + ' µm'); n[i][w] = g;
   }
   let stop = s.findIndex((x, i) => i > 0 && x.stop); if (stop < 1) stop = 1; if (stop > N - 2) stop = Math.max(1, N - 2);
   const fl = sys.fields.list.map(f => ({ v: +f.v || 0, w: f.w == null ? 1 : +f.w }));
@@ -213,7 +213,7 @@ function pupil(M) {
     const u = Math.tan(Math.asin(Math.min(0.999, a.v / n0)));
     Rep = M.objInf ? 1 : u * Math.abs(M.zEP + t0);
   } else if (a.type === 'STOP') Rep = Math.abs(k) > 1e-14 ? a.v / Math.abs(k) : 1;
-  if (!(Rep > 0) || !isFinite(Rep)) { Rep = 1; M.err.push('Açıklık hesaplanamadı'); }
+  if (!(Rep > 0) || !isFinite(Rep)) { Rep = 1; M.err.push('Aperture could not be computed'); }
   M.Rep = Rep; M.Rs = Math.abs(k * Rep); M.kStop = k;
 }
 function marginalStart(M, w) {
@@ -252,13 +252,13 @@ function paraxial(M) {
     wfno: Math.abs(mk.nu) < 1e-15 ? Infinity : 1 / (2 * Math.abs(mk.nu)),
     na: Math.abs(mk.nu),
     xpd: isFinite(zXPrel) ? 2 * Math.abs(yXP) : Infinity,
-    xpz: isFinite(zXPrel) ? zXPrel - tI : Infinity,  // çıkış göz bebeği — görüntü düzlemine göre
+    xpz: isFinite(zXPrel) ? zXPrel - tI : Infinity,  // exit pupil, relative to image plane
     zXPg: M.z[N - 2] + zXPrel,
     imgH, mag: M.objInf ? 0 : m0.nu / mk.nu, H, fmax, stopR: M.Rs
   };
 }
 
-/* ============================ Gerçek ışın izleme ============================ */
+/* ============================ Real ray tracing ============================ */
 // Yüzeyde ışın kesişimi (yerel koordinat). t döndürür ya da NaN.
 function sagD(s, rho) {   // {sag, dsag/drho}
   const c = s.c, K = (1 + s.k) * c * c;
@@ -333,7 +333,7 @@ function trace(M, w, x, y, z, L, Mm, Nn, opl, toSurf, rec) {
   return { ok: true, x, y, z, L, M: Mm, N: Nn, opl, vig };
 }
 
-/* Işın nişanlama: normalize göz bebeği (px,py) → başlangıç ışını */
+/* Ray aiming: normalized pupil (px,py) → starting ray */
 function makeAimer(M, w, fv) {
   const n0 = Math.abs(M.n[0][w]), zE = M.zEP, Rep = M.Rep, Rs = M.Rs, st = M.stop;
   const inf = M.objInf;
@@ -395,20 +395,20 @@ function rayTo(M, aim, px, py, to, rec) {
   return aim.go(XY[0], XY[1], to == null ? M.N - 1 : to, rec);
 }
 
-/* ============================ Örnekleme ============================ */
+/* ============================ Sampling ============================ */
 function hexPupil(rings) {
   const p = [[0, 0]];
   for (let r = 1; r <= rings; r++) { const n = 6 * r, rr = r / rings; for (let j = 0; j < n; j++) { const a = 2 * Math.PI * j / n; p.push([rr * Math.sin(a), rr * Math.cos(a)]); } }
   return p;
 }
-const GQ = (() => { // Gauss kuadratürü: 3 halka × 6 kol
+const GQ = (() => { // Gaussian quadrature: 3 rings × 6 arms
   const rr = [0.3357106870197288, 0.7071067811865476, 0.9419651451198934], wr = [0.2777777777777778, 0.4444444444444444, 0.2777777777777778];
   const p = [];
   for (let i = 0; i < 3; i++) for (let j = 0; j < 6; j++) { const a = Math.PI / 6 + j * Math.PI / 3; p.push([rr[i] * Math.cos(a), rr[i] * Math.sin(a), wr[i] / 6]); }
   return p;
 })();
 
-/* ============================ Yarı çap (otomatik) ============================ */
+/* ============================ Semi-diameter (auto) ============================ */
 function autoSD(M) {
   const N = M.N, sd = new Array(N).fill(0);
   const pts = [[0, 1], [0, -1], [1, 0], [0, 0], [0.7071, 0.7071]];
@@ -515,7 +515,7 @@ function opdRef(M, aim, zXPg) {
 }
 function opdOPL(ref, r) {
   const I = ref.I;
-  if (ref.R > 1e6 || !ref.E) {   // düzlem referans
+  if (ref.R > 1e6 || !ref.E) {   // plane reference
     const d = ref.d, t = ((I[0] - r.x) * d[0] + (I[1] - r.y) * d[1] + (I[2] - r.z) * d[2]) / (r.L * d[0] + r.M * d[1] + r.N * d[2]);
     return r.opl + ref.nI * t;
   }
@@ -671,7 +671,7 @@ function seidel(M) {
   return { rows, sum, H };
 }
 
-/* Kesit çizimi için ışınlar */
+/* Rays for the layout drawing */
 function layoutRays(M, nrays) {
   nrays = nrays || 7;
   const out = [];
@@ -688,7 +688,7 @@ function layoutRays(M, nrays) {
   return out;
 }
 
-/* Kenar kalınlıkları */
+/* Edge thicknesses */
 function edgeThick(M, sd, i) {
   const h = Math.max(sd[i] || 0, sd[i + 1] || 0);
   const a = sagAt(M.s[i], h), b = sagAt(M.s[i + 1], h);
@@ -733,9 +733,9 @@ function varStep(sys, v) {
 }
 
 const CON_TYPES = {
-  EFL: { ad: 'EFL =', unit: 'mm' }, TTL: { ad: 'Toplam boy ≤', unit: 'mm' }, BFL: { ad: 'Arka mesafe ≥', unit: 'mm' },
-  WFNO: { ad: 'Çalışma F/# =', unit: '' }, DIST: { ad: '|Distorsiyon| ≤', unit: '%' }, MAG: { ad: 'Büyütme =', unit: '' },
-  IMH: { ad: 'Görüntü yük. =', unit: 'mm' }
+  EFL: { ad: 'EFL =', unit: 'mm' }, TTL: { ad: 'Total track ≤', unit: 'mm' }, BFL: { ad: 'Back distance ≥', unit: 'mm' },
+  WFNO: { ad: 'Working F/# =', unit: '' }, DIST: { ad: '|Distortion| ≤', unit: '%' }, MAG: { ad: 'Magnification =', unit: '' },
+  IMH: { ad: 'Image height =', unit: 'mm' }
 };
 
 function meritResiduals(sys, opts, sdCache, wantDetail) {
@@ -888,7 +888,7 @@ function decodeZmx(buf) {
 function zmxImport(text) {
   const warn = new Set();
   const lines = text.split(/\r?\n/);
-  const sys = { name: 'ZMX içe aktarım', ap: { type: 'EPD', v: 10 }, fields: { type: 'angle', list: [] }, waves: [], prim: 0, surfaces: [] };
+  const sys = { name: 'ZMX import', ap: { type: 'EPD', v: 10 }, fields: { type: 'angle', list: [] }, waves: [], prim: 0, surfaces: [] };
   let cur = null, scale = 1, ftype = 0, yf = [], fw = [], wl = [], wwt = [], wavm = [], pwav = 1;
   const num = v => { const x = parseFloat(v); return isFinite(x) ? x : 0; };
   for (const raw of lines) {
@@ -896,7 +896,7 @@ function zmxImport(text) {
     const tk = ln.split(/\s+/), cmd = tk[0];
     switch (cmd) {
       case 'NAME': sys.name = ln.slice(5).trim() || sys.name; break;
-      case 'UNIT': { const u = (tk[1] || 'MM').toUpperCase(); scale = u === 'CM' ? 10 : u === 'IN' ? 25.4 : u === 'METER' || u === 'M' ? 1000 : 1; if (scale !== 1) warn.add('Birimler mm\'ye çevrildi (' + u + ')'); break; }
+      case 'UNIT': { const u = (tk[1] || 'MM').toUpperCase(); scale = u === 'CM' ? 10 : u === 'IN' ? 25.4 : u === 'METER' || u === 'M' ? 1000 : 1; if (scale !== 1) warn.add('Units converted to mm (' + u + ')'); break; }
       case 'ENPD': sys.ap = { type: 'EPD', v: num(tk[1]) * scale }; break;
       case 'FNUM': sys.ap = { type: 'FNO', v: num(tk[1]) }; break;
       case 'OBNA': sys.ap = { type: 'NA', v: num(tk[1]) }; break;
@@ -904,15 +904,15 @@ function zmxImport(text) {
       case 'RAIM': sys.rayAim = num(tk[2]) > 0 || num(tk[1]) > 0; break;
       case 'FTYP': ftype = num(tk[1]); break;
       case 'YFLN': yf = tk.slice(1).map(num); break;
-      case 'XFLN': if (tk.slice(1).some(v => num(v) !== 0)) warn.add('X yönündeki alanlar yok sayıldı'); break;
+      case 'XFLN': if (tk.slice(1).some(v => num(v) !== 0)) warn.add('X-direction fields were ignored'); break;
       case 'FWGN': fw = tk.slice(1).map(num); break;
       case 'WAVL': wl = tk.slice(1).map(num); break;
       case 'WWGT': wwt = tk.slice(1).map(num); break;
       case 'WAVM': wavm.push({ i: num(tk[1]), l: num(tk[2]), w: num(tk[3]) }); break;
       case 'PWAV': pwav = num(tk[1]); break;
-      case 'MNUM': if (num(tk[1]) > 1) warn.add('Çoklu konfigürasyon (MNUM) içe aktarılmadı'); break;
+      case 'MNUM': if (num(tk[1]) > 1) warn.add('Multi-configuration (MNUM) was not imported'); break;
       case 'SURF': cur = { r: 0, t: 0, mat: '', k: 0 }; sys.surfaces[num(tk[1])] = cur; break;
-      case 'TYPE': if (cur) { const ty = tk[1]; if (ty === 'EVENASPH') cur._ea = true; else if (ty !== 'STANDARD') { warn.add('Desteklenmeyen yüzey tipi ' + ty + ' standart olarak alındı'); } } break;
+      case 'TYPE': if (cur) { const ty = tk[1]; if (ty === 'EVENASPH') cur._ea = true; else if (ty !== 'STANDARD') { warn.add('Unsupported surface type ' + ty + ' imported as standard'); } } break;
       case 'CURV': if (cur) { const c = num(tk[1]) / scale; cur.r = c === 0 ? 0 : 1 / c; } break;
       case 'DISZ': if (cur) cur.t = /INF/i.test(tk[1]) ? 1e10 : num(tk[1]) * scale; break;
       case 'CONI': if (cur) cur.k = num(tk[1]); break;
@@ -925,7 +925,7 @@ function zmxImport(text) {
         if (g === 'MIRROR') cur.mat = 'MIRROR';
         else if (g === '___BLANK' || !resolveMat(g)) {
           const nd = num(tk[4]), vd = num(tk[5]);
-          if (nd > 1) { cur.mat = vd > 0 ? nd.toFixed(5) + '/' + vd.toFixed(2) : nd.toFixed(5); if (g !== '___BLANK') warn.add(g + ' katalogda yok; nd/vd model camı olarak alındı'); }
+          if (nd > 1) { cur.mat = vd > 0 ? nd.toFixed(5) + '/' + vd.toFixed(2) : nd.toFixed(5); if (g !== '___BLANK') warn.add(g + ' is not in the catalog; imported as an nd/vd model glass'); }
           else { cur.mat = g; warn.add(g + ' bilinmeyen malzeme'); }
         } else { const m = resolveMat(g); cur.mat = m.name; }
       } break;
@@ -933,12 +933,12 @@ function zmxImport(text) {
   }
   sys.surfaces = sys.surfaces.filter(Boolean);
   sys.surfaces.forEach(s => {
-    if (s._ea && s._p) { s.a = []; for (let j = 2; j <= 8; j++) s.a.push((s._p[j] || 0) / Math.pow(scale, 2 * j - 1)); if (s._p[1]) warn.add('r² asferik terimi yok sayıldı'); while (s.a.length && !s.a[s.a.length - 1]) s.a.pop(); }
+    if (s._ea && s._p) { s.a = []; for (let j = 2; j <= 8; j++) s.a.push((s._p[j] || 0) / Math.pow(scale, 2 * j - 1)); if (s._p[1]) warn.add('r² aspheric term was ignored'); while (s.a.length && !s.a[s.a.length - 1]) s.a.pop(); }
     if (s._sdfix && s._sd > 0) s.sd = s._sd;
     delete s._ea; delete s._p; delete s._sd; delete s._sdfix;
   });
   if (ftype === 1) sys.fields.type = 'height';
-  else if (ftype > 1) { warn.add('Görüntü yüksekliği alan tipi desteklenmiyor; değerler açı olarak alındı'); }
+  else if (ftype > 1) { warn.add('Image-height field type is not supported; values imported as angles'); }
   sys.fields.list = (yf.length ? yf : [0]).map((v, i) => ({ v: v * (ftype === 1 ? scale : 1), w: fw[i] == null ? 1 : fw[i] }));
   if (wavm.length) {
     const nw = wl.length ? wl.length : wavm.length;
@@ -985,7 +985,7 @@ function zmxExport(sys, ci) {
   return L.join('\r\n') + '\r\n';
 }
 
-/* ============================ Dışa açılan API ============================ */
+/* ============================ Public API ============================ */
 const API = {
   D2R, MAT, resolveMat, glassInfo, modelFn, clone, normalize, build, cfgCount, paraxial, pTrace, marginalStart, chiefStart, maxField,
   trace, makeAimer, rayTo, hexPupil, autoSD, spot, rayFan, fieldCurves, opdFan, wavefrontStats, mtf, seidel, layoutRays,

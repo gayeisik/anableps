@@ -1,11 +1,11 @@
-/* Optik Defter — örnek tasarımlar (uygulamanın kendi motoruyla optimize edildi) */
+/* Anableps — sample designs (optimized with the app's own engine) */
 self.OD_SAMPLES = [
  {
   "id": "dublet",
-  "name": "Akromatik dublet",
-  "desc": "f = 100 mm, F/5, ±2°, görünür. N-BK7 + N-SF5 yapıştırılmış.",
+  "name": "Achromatic doublet",
+  "desc": "f = 100 mm, F/5, ±2°, visible. Cemented N-BK7 + N-SF5.",
   "sys": {
-   "name": "Akromatik dublet f=100 F/5",
+   "name": "Achromatic doublet f=100 F/5",
    "ap": {
     "type": "EPD",
     "v": 20
@@ -97,7 +97,7 @@ self.OD_SAMPLES = [
  {
   "id": "triplet",
   "name": "Cooke triplet",
-  "desc": "f = 50 mm, F/4, ±20°, görünür. Klasik üç elemanlı objektif.",
+  "desc": "f = 50 mm, F/4, ±20°, visible. The classic three-element objective.",
   "sys": {
    "name": "Cooke triplet f=50 F/4",
    "ap": {
@@ -217,10 +217,10 @@ self.OD_SAMPLES = [
  },
  {
   "id": "lwir",
-  "name": "Termal LWIR objektif",
-  "desc": "f = 50 mm, F/1.2, ±7°, 8–12 µm. Ge – ZnSe – Ge, ikinci yüzey asferik.",
+  "name": "Thermal LWIR objective",
+  "desc": "f = 50 mm, F/1.2, ±7°, 8–12 µm. Ge – ZnSe – Ge, second surface aspheric.",
   "sys": {
-   "name": "Termal LWIR objektif f=50 F/1.2",
+   "name": "Thermal LWIR objective f=50 F/1.2",
    "ap": {
     "type": "FNO",
     "v": 1.2
@@ -353,10 +353,10 @@ self.OD_SAMPLES = [
  },
  {
   "id": "rc",
-  "name": "Ritchey–Chrétien teleskop",
-  "desc": "f = 1000 mm, F/8, ±0.3°, iki hiperbolik ayna.",
+  "name": "Ritchey–Chrétien telescope",
+  "desc": "f = 1000 mm, F/8, ±0.3°, two hyperbolic mirrors.",
   "sys": {
-   "name": "Ritchey–Chrétien teleskop f=1000 F/8",
+   "name": "Ritchey–Chrétien telescope f=1000 F/8",
    "ap": {
     "type": "EPD",
     "v": 125
@@ -435,10 +435,10 @@ self.OD_SAMPLES = [
  },
  {
   "id": "zoom",
-  "name": "2 gruplu zoom (3 konum)",
-  "desc": "f = 12 / 17 / 24 mm, F/4, 6 mm görüntü köşegeni. Negatif ön grup + pozitif triplet, çoklu konfigürasyon.",
+  "name": "Two-group zoom (3 positions)",
+  "desc": "f = 12 / 17 / 24 mm, F/4, 6 mm image diagonal. Negative front group + positive triplet, multi-configuration.",
   "sys": {
-   "name": "2 gruplu zoom f=12–24 F/4",
+   "name": "Two-group zoom f=12–24 F/4",
    "ap": {
     "type": "FNO",
     "v": 4
@@ -575,7 +575,7 @@ self.OD_SAMPLES = [
     "active": 0,
     "cfgs": [
      {
-      "name": "Geniş 12 mm",
+      "name": "Wide 12 mm",
       "t": [
        51.032614,
        22.510403
@@ -587,7 +587,7 @@ self.OD_SAMPLES = [
       "fmax": 14
      },
      {
-      "name": "Orta 17 mm",
+      "name": "Mid 17 mm",
       "t": [
        23.436937,
        24.102204
