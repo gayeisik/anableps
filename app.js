@@ -112,6 +112,7 @@ function renderEdit() {
   if (ui.e === 'lens') b.innerHTML = lensHTML();
   else if (ui.e === 'sys') b.innerHTML = sysHTML();
   else if (ui.e === 'mc') b.innerHTML = mcHTML();
+  else if (ui.e === 'ai') { b.innerHTML = aiHTML(); setTimeout(aiScroll, 0); }
   else b.innerHTML = optHTML();
   $('paneEdit').classList.toggle('busy', !!opRun);
 }
@@ -937,6 +938,218 @@ function showAbout() {
   $('wlGo').onclick = closeModal;
 }
 
+/* ====================== ASK CLAUDE ====================== */
+let aiFn = null, aiTools = false;
+const ai = { msgs: [], draft: '', busy: false, live: '', status: '', ctl: null, deep: false, err: '' };
+(async () => {
+  try {
+    if (!window.claude || typeof window.claude.use !== 'function') return;
+    const f = await window.claude.use('sample'); if (!f) return;
+    aiFn = f;
+    try { const lim = await f.limits(); aiTools = !!(lim && lim.tools); } catch (e) { aiTools = false; }
+    document.querySelector('#etabs [data-t="ai"]').hidden = false;
+    if (ui.e === 'ai') renderEdit();
+  } catch (e) {}
+})();
+
+function metricsOf(s) {
+  let m, p;
+  try { m = O.build(s); if (m.err.length) return { errors: m.err.slice(0, 5) }; p = O.paraxial(m); } catch (e) { return { errors: [String(e.message || e)] }; }
+  const r = (v, d) => isFinite(v) ? +(+v).toFixed(d) : null;
+  const out = { efl: r(p.efl, 4), fno: r(p.fno, 3), workingFno: r(p.wfno, 3), bfl: r(p.bfl, 4), totalTrack: r(p.ttl, 3), imageHeight: r(p.imgH, 4), epd: r(p.epd, 4) };
+  if (!m.objInf) out.magnification = r(p.mag, 5);
+  out.fields = m.fields.map((f, i) => {
+    const o = { field: fmt(f.v, 5) + (m.ftype === 'height' ? ' mm' : ' deg') };
+    try { const sp = O.spot(m, i, 6); o.rmsSpot_um = r(sp.rms * 1000, 2); o.geoSpot_um = r(sp.geo * 1000, 2); if (sp.vig) o.vignettedPct = Math.round(100 * sp.vig / sp.n); } catch (e) { o.error = 'trace failed'; }
+    try { const w = O.wavefrontStats(m, i, 12); if (w) { o.wavefrontRms_waves = r(w.rms, 3); o.strehl = r(w.strehl, 3); } } catch (e) {}
+    return o;
+  });
+  try { const fc = O.fieldCurves(m, 9); out.maxDistortionPct = r(fc.dist[fc.dist.length - 1], 3); } catch (e) {}
+  out.airyRadius_um = r(1.22 * m.waves[m.prim] * p.wfno, 2);
+  try {
+    const sd = O.autoSD(m), thin = [];
+    for (let i = 1; i < m.N - 1; i++) { const e = O.edgeThick(m, sd, i); if (isFinite(e) && e < 0.3 && !(m.s[i].mat && m.s[i].mat.air && e >= 0)) thin.push('after surface ' + i + ': edge ' + e.toFixed(2) + ' mm'); }
+    if (thin.length) out.edgeWarnings = thin;
+  } catch (e) {}
+  if (O.cfgCount(s) > 1) out.configs = s.mc.cfgs.map((c, ci) => { try { const mm = O.build(s, ci); return { name: c.name, efl: mm.err.length ? null : r(O.paraxial(mm).efl, 3) }; } catch (e) { return { name: c.name, efl: null }; } });
+  return out;
+}
+function designText(s) {
+  const S = s.surfaces, N = S.length;
+  const lines = S.map((x, i) => {
+    const lab = i === 0 ? 'OBJ' : i === N - 1 ? 'IMA' : (x.stop ? 'STO ' : '') + i;
+    const parts = [lab, 'r=' + (x.r ? fmt(x.r) : 'flat')];
+    if (i < N - 1) parts.push('t=' + (i === 0 && x.t >= 1e9 ? 'inf' : fmt(x.t)) + (x.ts === 'f' ? '(focus solve)' : ''), 'mat=' + (x.mat || 'air'));
+    if (x.k) parts.push('k=' + fmt(x.k)); if (x.a && x.a.some(v => v)) parts.push('a=[' + x.a.map(v => fmt(v, 6)).join(',') + ']');
+    if (x.sd) parts.push('sd=' + fmt(x.sd)); if (x.note) parts.push('note="' + x.note.slice(0, 40) + '"');
+    return '  [' + i + '] ' + parts.join(' ');
+  });
+  return 'Name: ' + (s.name || '') + '\nAperture: ' + s.ap.type + ' ' + s.ap.v + '\nFields (' + s.fields.type + '): ' + s.fields.list.map(f => f.v).join(', ') +
+    '\nWavelengths um: ' + s.waves.map((w, i) => w.l + (i === s.prim ? '*' : '')).join(', ') + '\nRay aiming: ' + (s.rayAim ? 'real' : 'paraxial') +
+    (s.mc ? '\nMulti-config: varying thickness of surfaces ' + s.mc.surfs.join(',') + ' — ' + s.mc.cfgs.map(c => c.name + ' [' + c.t.map(v => fmt(v)).join(', ') + ']').join('; ') + ' (active: ' + ((s.mc.active || 0) + 1) + ')' : '') +
+    (s.notes ? '\nDesigner notes: ' + s.notes.slice(0, 400) : '') +
+    '\nSurfaces (index, radius, thickness to next, material after surface):\n' + lines.join('\n');
+}
+function applyChanges(base, ch) {
+  ch = ch || {};
+  const s = O.clone(base);
+  if (Array.isArray(ch.surfaces)) {
+    if (ch.surfaces.length < 3) throw new Error('surfaces must include OBJ, at least one surface and IMA');
+    if (s.mc && ch.surfaces.length !== s.surfaces.length) throw new Error('This design has zoom configurations; keep the surface count, or edit thicknesses only');
+    s.surfaces = ch.surfaces.map(x => {
+      const o = { r: +x.r || 0, t: x.t === 'inf' || +x.t >= 1e9 ? 1e10 : +x.t || 0, mat: String(x.mat || '').toUpperCase() };
+      if (o.mat === 'AIR') o.mat = '';
+      ['k', 'sd'].forEach(k => { if (x[k] != null && isFinite(+x[k])) o[k] = +x[k]; });
+      if (Array.isArray(x.a)) o.a = x.a.map(Number).filter(isFinite);
+      if (x.stop) o.stop = true; if (x.ts === 'f') o.ts = 'f'; if (x.note) o.note = String(x.note);
+      return o;
+    });
+    if (!s.surfaces.some(x => x.stop)) s.surfaces[1].stop = true;
+  }
+  (Array.isArray(ch.edits) ? ch.edits : []).forEach(e => {
+    const i = Math.round(+e.s); const x = s.surfaces[i];
+    if (!x) throw new Error('No surface ' + e.s);
+    if (e.r != null) x.r = +e.r || 0;
+    if (e.t != null) { const v = e.t === 'inf' ? 1e10 : +e.t; if (!isFinite(v)) throw new Error('Bad thickness on surface ' + i);
+      if (s.mc && s.mc.surfs.includes(i)) s.mc.cfgs[s.mc.active || 0].t[s.mc.surfs.indexOf(i)] = v; else { x.t = v; if (x.ts === 'f') delete x.ts; } }
+    if (e.mat != null) { x.mat = String(e.mat).toUpperCase(); if (x.mat === 'AIR') x.mat = ''; }
+    if (e.k != null) x.k = +e.k || 0;
+    if (e.sd != null) x.sd = +e.sd > 0 ? +e.sd : 0;
+    if (Array.isArray(e.a)) x.a = e.a.map(Number).filter(isFinite);
+    if (e.stop) s.surfaces.forEach((y, j) => y.stop = j === i);
+    if (e.focusSolve != null) { if (e.focusSolve) x.ts = 'f'; else delete x.ts; }
+  });
+  if (ch.ap && ch.ap.type && +ch.ap.v > 0) s.ap = { type: String(ch.ap.type), v: +ch.ap.v };
+  if (ch.fields && Array.isArray(ch.fields.list)) s.fields = { type: ch.fields.type === 'height' ? 'height' : 'angle', list: ch.fields.list.slice(0, 8).map(f => ({ v: +f.v || 0, w: f.w == null ? 1 : +f.w })) };
+  if (Array.isArray(ch.waves) && ch.waves.length) { s.waves = ch.waves.slice(0, 12).map(w => ({ l: +w.l, w: w.w == null ? 1 : +w.w })); s.prim = Math.min(s.waves.length - 1, Math.max(0, +ch.prim || 0)); }
+  return O.normalize(s);
+}
+const CHANGE_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string', description: 'Short label for the change, in the user\'s language (shown on the Apply button).' },
+    edits: { type: 'array', description: 'Per-surface edits. Only the given keys change.', items: { type: 'object', properties: {
+      s: { type: 'integer', description: 'Surface index as in the design listing.' }, r: { type: 'number', description: 'Radius mm, 0 = flat' }, t: { type: 'number', description: 'Thickness to next surface, mm' },
+      mat: { type: 'string', description: 'Material after the surface: catalog name, nd/vd like "1.62/36.4", "MIRROR" or "" for air' }, k: { type: 'number' },
+      a: { type: 'array', items: { type: 'number' }, description: 'Even asphere A4, A6, A8...' }, sd: { type: 'number', description: 'Fixed semi-diameter, 0 = auto' },
+      stop: { type: 'boolean' }, focusSolve: { type: 'boolean', description: 'Paraxial focus solve on this thickness' } }, required: ['s'] } },
+    surfaces: { type: 'array', description: 'Instead of edits: the complete new surface list from OBJ to IMA (use to add or remove elements). Items {r,t,mat,k,a,sd,stop,ts}; OBJ t "inf" or 1e10 for infinity; set ts:"f" on the last gap for focus.', items: { type: 'object' } },
+    ap: { type: 'object', description: '{type: EPD|FNO|NA|STOP, v}' },
+    fields: { type: 'object', description: '{type: angle|height, list:[{v,w}]}' },
+    waves: { type: 'array', items: { type: 'object' }, description: '[{l (µm), w}]' }, prim: { type: 'integer' }
+  }
+};
+function aiRules() {
+  return `You are the design assistant built into Anableps, a sequential lens-design notebook (a light OpticStudio/CODE V alternative) used by a professional optical designer who works on objectives: day TV, thermal IR, extenders, collimators, telescopes and zoom systems. The designer later re-checks ideas in Zemax.
+
+How to answer:
+- Reply in the language the user writes in. Be concise and concrete, like a senior lens designer talking to a colleague. No filler, no generic disclaimers.
+- Ground every claim in the numbers. The latest user message carries the current design and its metrics. Explain which aberration limits the design and why (use the Seidel-style reasoning you know), then what to change.
+- Units: mm, wavelengths in µm, angles in degrees. Radii: positive = center of curvature to the right; 0 = flat. Thickness t is the gap after a surface; material is the medium after the surface ("" = air, "MIRROR" reflects). Surface indices are as listed; OBJ is 0, IMA is last.
+- Materials the app knows: Schott catalog names (N-BK7, N-SF5, F2, N-LAK9, N-SK16, N-SF11, N-FK51A, ...), GERMANIUM, SILICON, ZNSE, ZNS, ZNS_BROAD, F_SILICA, CAF2, BAF2, MGF2, SAPPHIRE, a model glass written as nd/vd (e.g. 1.62/36.4) or a constant index (e.g. 4.0). If unsure a catalog glass exists, use nd/vd.
+- The app has its own damped least-squares optimizer (RMS spot merit, constraints EFL, TTL, BFL, WFNO, DIST, MAG, IMH, thickness limits). When useful, tell the user which variables (V buttons) and constraints to set rather than hand-tuning every number.
+${aiTools ? `- Tools: use evaluate_changes to test an idea on a copy of the design before you recommend it; never claim an improvement you did not evaluate. When you have a change worth trying, call propose_changes once per alternative (at most 3). Proposals appear under your answer as buttons; the user applies them (Undo works). You cannot change the design yourself.` :
+`- To offer a change the user can apply with one tap, end your answer with a fenced code block marked anableps containing JSON like {"title":"...","edits":[{"s":2,"r":-120.5}]} (keys: edits [{s,r,t,mat,k,a,sd,stop,focusSolve}], or surfaces [full list OBJ..IMA], ap, fields, waves). Only one such block. Say that your numbers are estimates you could not verify.`}
+- Keep answers short: a few sentences or a short list. Mention verifying in Zemax only for important final decisions.`;
+}
+function aiSnapshot() {
+  return '[Current design]\n' + designText(sys) + '\n\n[Current metrics]\n' + JSON.stringify(metricsOf(sys));
+}
+function mdLite(t) {
+  let h = esc(t);
+  h = h.replace(/```[a-z]*\n?([\s\S]*?)```/g, (m, c) => '<pre>' + c.replace(/\n$/, '') + '</pre>');
+  h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+  h = h.replace(/^#{1,4} (.+)$/gm, '<b>$1</b>').replace(/^[-*] /gm, '• ');
+  return h;
+}
+function aiMsgHTML(m, i) {
+  if (m.role === 'user') return `<div class="ai-m u">${esc(m.content)}</div>`;
+  const props = (m.props || []).map((p, j) => `<div class="ai-prop"><div><b>${esc(p.title || 'Suggested change')}</b><span class="small mute">${esc(p.summary || '')}</span></div><button class="pri" data-ai="apply:${i}:${j}"${p.applied ? ' disabled' : ''}>${p.applied ? 'Applied' : 'Apply'}</button></div>`).join('');
+  return `<div class="ai-m a">${mdLite(m.content)}</div>${props}`;
+}
+function metricSummary(mt) {
+  if (!mt || mt.errors) return mt && mt.errors ? 'Error: ' + mt.errors[0] : '';
+  const f = mt.fields || [];
+  return 'EFL ' + mt.efl + ' · RMS ' + f.map(x => x.rmsSpot_um).join(' / ') + ' µm';
+}
+function aiHTML() {
+  if (!aiFn) return '<p class="small mute">Ask Claude works when Anableps is opened inside Claude.</p>';
+  const empty = !ai.msgs.length && !ai.busy;
+  const sugg = ['Review this design: what limits it?', 'How can I improve the full-field spot?', 'Suggest a glass pair to fix the color', 'Make it shorter without losing quality'];
+  return `<div class="ai">
+    <div class="ai-log" id="aiLog">${empty ? `<div class="ai-hello"><p>Ask about the current design. Claude sees the lens table, fields, wavelengths and the computed results${aiTools ? ', can test changes on a copy,' : ''} and offers changes you can apply with one tap.</p><div class="chips">${sugg.map(s => `<button data-ai="sug" data-q="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>` : ai.msgs.map(aiMsgHTML).join('')}
+    ${ai.busy ? `<div class="ai-m a" id="aiLive">${ai.live ? mdLite(ai.live) : '<span class="mute">' + esc(ai.status || 'Thinking…') + '</span>'}</div>` : ''}
+    ${ai.err ? `<div class="ai-err small">${esc(ai.err)}</div>` : ''}</div>
+    <div class="ai-in"><textarea id="aiBox" rows="2" placeholder="Ask Claude about this design…">${esc(ai.draft)}</textarea>
+      <div class="row"><label class="small"><input type="checkbox" id="aiDeep"${ai.deep ? ' checked' : ''}> Think harder (slower)</label><span style="flex:1"></span>${ai.msgs.length && !ai.busy ? '<button data-ai="clear">New chat</button>' : ''}${ai.busy ? '<button data-ai="stop">Stop</button>' : '<button class="pri" data-ai="send">Ask</button>'}</div></div>
+  </div>`;
+}
+function aiScroll() { const l = $('ebody'); if (l && ui.e === 'ai') l.scrollTop = l.scrollHeight; }
+function aiLiveUpdate() { const e = $('aiLive'); if (e) { e.innerHTML = ai.live ? mdLite(ai.live) : '<span class="mute">' + esc(ai.status || 'Thinking…') + '</span>'; aiScroll(); } }
+async function aiSend(q) {
+  q = (q || '').trim(); if (!q || ai.busy || !aiFn) return;
+  ai.err = ''; ai.draft = ''; ai.msgs.push({ role: 'user', content: q }); ai.busy = true; ai.live = ''; ai.status = 'Thinking…';
+  const props = [];
+  renderEdit(); aiScroll();
+  const hist = ai.msgs.slice(-12).map(m => ({ role: m.role, content: m.content }));
+  hist[hist.length - 1] = { role: 'user', content: aiSnapshot() + '\n\n[Question]\n' + q };
+  const input = [{ role: 'user', content: aiRules() }, ...hist];
+  const ctl = ai.ctl = new AbortController();
+  const tools = aiTools ? [
+    { name: 'evaluate_changes', description: 'Apply changes to a COPY of the current design (not shown to the user) and return the resulting metrics (EFL, F/#, spot RMS per field in µm, Strehl, distortion, edge warnings). Use before recommending anything.',
+      inputSchema: CHANGE_SCHEMA, execute: (inp) => { ai.status = 'Testing a change…'; aiLiveUpdate(); return metricsOf(applyChanges(sys, inp)); } },
+    { name: 'propose_changes', description: 'Offer a change to the user as an Apply button under your answer. Returns the metrics the change gives. Call once per alternative, at most 3.',
+      inputSchema: CHANGE_SCHEMA, execute: (inp) => { if (props.length >= 3) throw new Error('At most 3 proposals'); const s = applyChanges(sys, inp), mt = metricsOf(s);
+        props.push({ title: String(inp.title || 'Suggested change').slice(0, 80), changes: inp, summary: metricSummary(mt) }); ai.status = 'Preparing a proposal…'; aiLiveUpdate(); return mt; } }
+  ] : undefined;
+  try {
+    const opts = { signal: ctl.signal, cache: false, modelTier: ai.deep ? 'complex' : 'default', onText: ({ text }) => { ai.live = text; aiLiveUpdate(); } };
+    if (tools) { opts.tools = tools; delete opts.cache; }
+    const res = await aiFn(input, opts);
+    let text = res.text;
+    if (!aiTools) {
+      const mm = text.match(/```anableps\s*([\s\S]*?)```/);
+      if (mm) { try { const ch = JSON.parse(mm[1]); const s = applyChanges(sys, ch); props.push({ title: String(ch.title || 'Suggested change').slice(0, 80), changes: ch, summary: metricSummary(metricsOf(s)) }); text = text.replace(mm[0], '').trim(); } catch (e) {} }
+    }
+    if (res.truncated) text += '\n\n(cut short)';
+    ai.msgs.push({ role: 'assistant', content: text || '…', props });
+  } catch (e) {
+    const code = e && e.code;
+    if (e && e.text) ai.msgs.push({ role: 'assistant', content: e.text, props });
+    else if (props.length) ai.msgs.push({ role: 'assistant', content: '…', props });
+    if (code === 'cancelled') {}
+    else if (code === 'not_granted' || code === 'sampling_disabled' || code === 'not_declared' || code === 'capability_disabled') { ai.err = 'Claude is not available here.'; aiFn = null; document.querySelector('#etabs [data-t="ai"]').hidden = true; }
+    else if (code === 'rate_limited') ai.err = e.reason === 'usage_limit' ? 'You have reached your Claude usage limit. Try again later.' : 'Too many requests right now. Try again in a moment.';
+    else if (code === 'session_expired') ai.err = 'Please sign in to Claude again.';
+    else if (code === 'refused') ai.err = 'Claude declined this request. Try rephrasing.';
+    else if (code === 'prompt_too_large') ai.err = 'The conversation is too long. Start a new chat.';
+    else if (code === 'tools_unavailable') { aiTools = false; ai.err = 'Testing changes is not available here; ask again.'; }
+    else ai.err = 'Something went wrong. Try again.';
+    if (ai.msgs.length && ai.msgs[ai.msgs.length - 1].role === 'user' && code !== 'cancelled') {}
+  } finally {
+    ai.busy = false; ai.live = ''; ai.ctl = null;
+    if (ui.e === 'ai') { renderEdit(); aiScroll(); }
+  }
+}
+$('ebody').addEventListener('click', e => {
+  const b = e.target.closest('[data-ai]'); if (!b) return;
+  const [cmd, a1, a2] = b.dataset.ai.split(':');
+  if (cmd === 'send') aiSend($('aiBox') ? $('aiBox').value : '');
+  else if (cmd === 'sug') aiSend(b.dataset.q);
+  else if (cmd === 'stop') { if (ai.ctl) ai.ctl.abort(); }
+  else if (cmd === 'clear') { ai.msgs = []; ai.err = ''; renderEdit(); }
+  else if (cmd === 'apply') {
+    const p = ai.msgs[+a1] && ai.msgs[+a1].props && ai.msgs[+a1].props[+a2]; if (!p || opRun) return;
+    try { const s = applyChanges(sys, p.changes); setSys(s); p.applied = true; renderEdit(); aiScroll(); toast('Applied: ' + p.title + ' (Undo to revert)'); }
+    catch (err) { toast('Could not apply: ' + err.message); }
+  }
+});
+$('ebody').addEventListener('input', e => { if (e.target.id === 'aiBox') ai.draft = e.target.value; });
+$('ebody').addEventListener('change', e => { if (e.target.id === 'aiDeep') ai.deep = e.target.checked; });
+$('ebody').addEventListener('keydown', e => {
+  if (e.target.id === 'aiBox' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); aiSend(e.target.value); }
+});
+
 /* ---------- tabs / mobile ---------- */
 $('etabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ui.e = b.dataset.t; saveUI(); renderEdit(); });
 function setMob(m) { ui.m = m; document.body.dataset.m = m; document.querySelectorAll('#mob button').forEach(b => b.classList.toggle('on', b.dataset.m === m)); saveUI(); if (m === 'ana') renderAna(); }
@@ -952,6 +1165,7 @@ function start(hot) {
   const saved = (hot && hot.sys) ? hot : LS.get(K_CUR, null);
   document.body.dataset.m = ui.m || 'edit';
   document.querySelectorAll('#mob button').forEach(b => b.classList.toggle('on', b.dataset.m === document.body.dataset.m));
+  if (ui.e === 'ai' && !aiFn) ui.e = 'lens';
   if (saved && saved.sys && saved.sys.surfaces) { curId = saved.curId || null; sys = O.normalize(saved.sys); }
   else sys = O.normalize(O.clone(self.OD_SAMPLES.find(s => s.id === 'triplet').sys));
   recompute(); renderEdit();
