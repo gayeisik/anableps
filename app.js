@@ -919,10 +919,8 @@ const K_WEL = 'od.welcome';
 function welcomeHTML() {
   return `<div class="welcome">
     <div class="wl-head"><img src="icon.svg" alt="" width="72" height="72"><div><div class="wl-name">Anableps</div><div class="wl-tag">keep your eyes peeled</div></div></div>
-    <p><b>Anableps anableps</b>, the four-eyed fish, cruises right at the surface of rivers and mangrove lagoons in Central and northern South America, with its eyes poking half out of the water.</p>
-    <p>It doesn’t really have four eyes. It has two, but flaps of the iris split each pupil in half: the upper pupil looks up into the air and the lower one looks down into the water, both at the same time. Air and water bend light very differently, so one round lens could focus only one of the two worlds. The fish’s answer is an egg-shaped lens: light from the air crosses its short, weaker axis, and light from the water crosses its long, stronger one, onto two separate parts of the retina. Two focal lengths in one element: a bifocal objective, designed by evolution millions of years before ours.</p>
-    <p>The name is Greek: <i>ana</i>, “up”, and <i>blepein</i>, “to look”.</p>
-    <p class="mute">And in English, people who wear glasses get called “four-eyes”. So this is a little lens-design notebook made by a four-eyes, for looking above and below the surface of an idea.</p>
+    <p><b>Anableps</b>, the four-eyed fish, swims right at the water’s surface. Each eye is split in two: the upper half sees the air, the lower half the water, both at once, through a single egg-shaped lens with two focal lengths. A bifocal objective, designed by evolution.</p>
+    <p class="mute">From Greek <i>ana</i>, “up”, and <i>blepein</i>, “to look”. A lens-design notebook for four-eyes.</p>
   </div>`;
 }
 function showWelcome() {
