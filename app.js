@@ -137,18 +137,18 @@ function lensHTML() {
       let tv = i === 0 && s.t >= 1e9 ? 'inf' : fmt(s.t);
       if (isMc) { const j = mcS.indexOf(i); tv = fmt(sys.mc.cfgs[act].t[j]); }
       if (s.ts === 'f' && M && M.s[i]) tv = fmt(M.s[i].t);
-      tcell = `<div class="c"><input data-k="t:${i}" value="${tv}" inputmode="decimal" aria-label="Thickness ${i}">` +
+      tcell = `<div class="c"><input data-k="t:${i}" value="${tv}" inputmode="decimal" enterkeyhint="next" aria-label="Thickness ${i}">` +
         (i > 0 && !isMc && s.ts !== 'f' ? vbtn('t:' + i, s.vt) : '') +
         (isMc ? '<span class="tag" title="Set in the Zoom / configs table">Z</span>' : '') +
         (s.ts === 'f' ? '<span class="tag" title="Paraxial focus solve">F</span>' : '') + '</div>';
     }
     const autoSd = SD && SD[i] ? fmt(SD[i], 4) : '';
     rows += `<tr${sel}><td class="n"><button data-sel="${i}">${lab}</button></td>
-      <td>${i === 0 ? '<span class="mute small">' + (M && M.objInf ? 'infinity' : 'object') + '</span>' : `<div class="c"><input data-k="r:${i}" value="${s.r ? fmt(s.r) : 'inf'}" inputmode="decimal" aria-label="Radius ${i}">${vbtn('r:' + i, s.vr)}</div>`}</td>
+      <td>${i === 0 ? '<span class="mute small">' + (M && M.objInf ? 'infinity' : 'object') + '</span>' : `<div class="c"><input data-k="r:${i}" value="${s.r ? fmt(s.r) : 'inf'}" inputmode="decimal" enterkeyhint="next" aria-label="Radius ${i}">${vbtn('r:' + i, s.vr)}</div>`}</td>
       <td>${tcell}</td>
       <td>${i < N - 1 ? `<input class="mat${mat ? '' : ' bad'}" data-k="m:${i}" value="${esc(s.mat)}" list="matlist" autocapitalize="characters" spellcheck="false" aria-label="Material ${i}">` : ''}</td>
-      <td>${i > 0 ? `<input class="sd${s.sd ? '' : ' auto'}" data-k="sd:${i}" value="${s.sd ? fmt(s.sd) : ''}" placeholder="${autoSd}" inputmode="decimal" aria-label="Semi-diameter ${i}">` : ''}</td>
-      <td>${i > 0 ? `<div class="c"><input class="k" data-k="k:${i}" value="${s.k ? fmt(s.k) : '0'}" inputmode="decimal" aria-label="Conic ${i}">${vbtn('k:' + i, s.vk)}</div>` : ''}</td>
+      <td>${i > 0 ? `<input class="sd${s.sd ? '' : ' auto'}" data-k="sd:${i}" value="${s.sd ? fmt(s.sd) : ''}" placeholder="${autoSd}" inputmode="decimal" enterkeyhint="next" aria-label="Semi-diameter ${i}">` : ''}</td>
+      <td>${i > 0 ? `<div class="c"><input class="k" data-k="k:${i}" value="${s.k ? fmt(s.k) : '0'}" inputmode="decimal" enterkeyhint="next" aria-label="Conic ${i}">${vbtn('k:' + i, s.vk)}</div>` : ''}</td>
       <td>${s.a && s.a.some(v => v) ? '<span class="tag">asph</span>' : ''}${s.dif ? '<span class="tag dif">DOE</span>' : ''}${s.note ? `<span class="tag">${esc(s.note.slice(0, 14))}</span>` : ''}</td></tr>`;
   });
   return `<div class="ltools">
@@ -166,11 +166,11 @@ function difHTML(i, s) {
   const vd = s.vd || [], P2 = M && M.s[i] && M.s[i].dif ? M.s[i].dif : null;
   const K = P2 ? -P2.dP[M.prim] : 0;
   const coef = ['A1 (ρ²)', 'A2 (ρ⁴)', 'A3 (ρ⁶)', 'A4 (ρ⁸)', 'A5 (ρ¹⁰)'].map((lab, j) =>
-    `<label>${lab}<span class="c"><input data-k="dp:${i}:${j}" value="${d.p[j] ? fmt(d.p[j], 8) : '0'}" inputmode="decimal">${vbtn('d:' + i + ':' + j, vd[j])}</span></label>`).join('');
+    `<label>${lab}<span class="c"><input data-k="dp:${i}:${j}" value="${d.p[j] ? fmt(d.p[j], 8) : '0'}" inputmode="decimal" enterkeyhint="next">${vbtn('d:' + i + ':' + j, vd[j])}</span></label>`).join('');
   return `<h3>Diffractive surface</h3>
     <div class="det">
-      <label>Diffraction order<input data-k="dm:${i}" value="${fmt(d.m)}" inputmode="decimal"></label>
-      <label>Norm. radius (mm)<input data-k="dR:${i}" value="${fmt(d.R)}" inputmode="decimal"></label>
+      <label>Diffraction order<input data-k="dm:${i}" value="${fmt(d.m)}" inputmode="decimal" enterkeyhint="next"></label>
+      <label>Norm. radius (mm)<input data-k="dR:${i}" value="${fmt(d.R)}" inputmode="decimal" enterkeyhint="next"></label>
       ${coef}
     </div>
     <p class="small mute">Phase φ = M·Σ Aᵢ ρ²ⁱ radians, ρ = r / norm. radius, same as Zemax Binary 2. Negative A1 = positive power.${K ? ` Diffractive power at the primary λ: ${K.toExponential(4)} mm⁻¹ (f = ${fx(1 / K, 2)} mm).` : ''} All light is assumed to go into the chosen order (no efficiency model).</p>
@@ -184,7 +184,7 @@ function detailHTML() {
   if (M && SD && i < N - 1 && !M.err.length) { const e = O.edgeThick(M, SD, i); et = isFinite(e) ? fx(e, 3) + ' mm' : '—'; }
   const sag = M && SD ? O.sagAt(M.s[i], SD[i]) : NaN;
   const asf = ['A4 (r⁴)', 'A6 (r⁶)', 'A8 (r⁸)', 'A10', 'A12', 'A14'].map((lab, j) =>
-    `<label>${lab}<span class="c"><input data-k="a:${i}:${j}" value="${a[j] ? fmt(a[j], 8) : '0'}" inputmode="decimal">${vbtn('a:' + i + ':' + j, va[j])}</span></label>`).join('');
+    `<label>${lab}<span class="c"><input data-k="a:${i}:${j}" value="${a[j] ? fmt(a[j], 8) : '0'}" inputmode="decimal" enterkeyhint="next">${vbtn('a:' + i + ':' + j, va[j])}</span></label>`).join('');
   return `<div class="box"><h3 style="margin-top:0">Surface ${i === N - 1 ? 'IMA' : i} details</h3>
     <div class="det">
       <label>Note<input data-k="note:${i}" value="${esc(s.note || '')}"></label>
@@ -211,12 +211,12 @@ const WPRE = {
 };
 function sysHTML() {
   const ap = sys.ap, fl = sys.fields, inf = sys.surfaces[0].t >= 1e9;
-  const fRows = fl.list.map((f, i) => `<span class="h">${i + 1}</span><input data-k="fv:${i}" value="${fmt(f.v)}" inputmode="decimal" aria-label="Field ${i + 1}"><input data-k="fw:${i}" value="${fmt(f.w ?? 1)}" inputmode="decimal" aria-label="Weight ${i + 1}"><button data-do="fdel:${i}" aria-label="Delete field">×</button>`).join('');
-  const wRows = sys.waves.map((w, i) => `<label class="h"><input type="radio" name="prim" data-k="prim:${i}"${i === sys.prim ? ' checked' : ''} aria-label="Primary"> ${i + 1}</label><input data-k="wl:${i}" value="${fmt(w.l)}" inputmode="decimal" aria-label="Wavelength ${i + 1}"><input data-k="ww:${i}" value="${fmt(w.w ?? 1)}" inputmode="decimal" aria-label="Weight"><button data-do="wdel:${i}" aria-label="Delete wavelength">×</button>`).join('');
+  const fRows = fl.list.map((f, i) => `<span class="h">${i + 1}</span><input data-k="fv:${i}" value="${fmt(f.v)}" inputmode="decimal" enterkeyhint="next" aria-label="Field ${i + 1}"><input data-k="fw:${i}" value="${fmt(f.w ?? 1)}" inputmode="decimal" enterkeyhint="next" aria-label="Weight ${i + 1}"><button data-do="fdel:${i}" aria-label="Delete field">×</button>`).join('');
+  const wRows = sys.waves.map((w, i) => `<label class="h"><input type="radio" name="prim" data-k="prim:${i}"${i === sys.prim ? ' checked' : ''} aria-label="Primary"> ${i + 1}</label><input data-k="wl:${i}" value="${fmt(w.l)}" inputmode="decimal" enterkeyhint="next" aria-label="Wavelength ${i + 1}"><input data-k="ww:${i}" value="${fmt(w.w ?? 1)}" inputmode="decimal" enterkeyhint="next" aria-label="Weight"><button data-do="wdel:${i}" aria-label="Delete wavelength">×</button>`).join('');
   const mats = (sys.mats || []).map((m, i) => `<tr><td><input data-k="cm:${i}:name" value="${esc(m.name)}" autocapitalize="characters"></td>
      <td><select data-k="cm:${i}:type"><option value="model"${m.type === 'model' ? ' selected' : ''}>nd / vd</option><option value="const"${m.type === 'const' ? ' selected' : ''}>Constant n</option><option value="sell"${m.type === 'sell' ? ' selected' : ''}>Sellmeier</option></select></td>
-     <td>${m.type === 'model' ? `<input data-k="cm:${i}:nd" value="${fmt(m.nd)}" placeholder="nd" inputmode="decimal"> <input data-k="cm:${i}:vd" value="${fmt(m.vd)}" placeholder="vd" inputmode="decimal">` :
-       m.type === 'const' ? `<input data-k="cm:${i}:n" value="${fmt(m.n)}" inputmode="decimal">` :
+     <td>${m.type === 'model' ? `<input data-k="cm:${i}:nd" value="${fmt(m.nd)}" placeholder="nd" inputmode="decimal" enterkeyhint="next"> <input data-k="cm:${i}:vd" value="${fmt(m.vd)}" placeholder="vd" inputmode="decimal" enterkeyhint="next">` :
+       m.type === 'const' ? `<input data-k="cm:${i}:n" value="${fmt(m.n)}" inputmode="decimal" enterkeyhint="next">` :
        `<input data-k="cm:${i}:B" value="${esc((m.B || []).join(' '))}" placeholder="B1 B2 B3"> <input data-k="cm:${i}:C" value="${esc((m.C || []).join(' '))}" placeholder="C1 C2 C3 (µm²)">`}</td>
      <td><button data-do="cmdel:${i}" aria-label="Delete">×</button></td></tr>`).join('');
   return `<div class="form">
@@ -226,9 +226,9 @@ function sysHTML() {
       <option value="FNO"${ap.type === 'FNO' ? ' selected' : ''}>Image-space F/#</option>
       <option value="NA"${ap.type === 'NA' ? ' selected' : ''}>Object-space NA</option>
       <option value="STOP"${ap.type === 'STOP' ? ' selected' : ''}>Float by stop size</option>
-    </select><input data-k="apv" value="${fmt(ap.v)}" inputmode="decimal" style="width:110px" aria-label="Aperture value"><span class="mute small">${ap.type === 'EPD' || ap.type === 'STOP' ? 'mm' : ''}</span></div>
+    </select><input data-k="apv" value="${fmt(ap.v)}" inputmode="decimal" enterkeyhint="next" style="width:110px" aria-label="Aperture value"><span class="mute small">${ap.type === 'EPD' || ap.type === 'STOP' ? 'mm' : ''}</span></div>
     <h3>Object</h3>
-    <div class="row"><label>Object distance</label><input data-k="t:0" value="${inf ? 'inf' : fmt(sys.surfaces[0].t)}" inputmode="decimal" style="width:120px"><span class="mute small">mm · “inf” for infinity</span></div>
+    <div class="row"><label>Object distance</label><input data-k="t:0" value="${inf ? 'inf' : fmt(sys.surfaces[0].t)}" inputmode="decimal" enterkeyhint="next" style="width:120px"><span class="mute small">mm · “inf” for infinity</span></div>
     <h3>Fields</h3>
     <div class="row"><select data-k="ftype"><option value="angle"${fl.type !== 'height' ? ' selected' : ''}>Angle (°) — object at infinity</option><option value="height"${fl.type === 'height' ? ' selected' : ''}>Object height (mm)</option></select></div>
     <div class="fl"><span></span><span class="h">Value</span><span class="h">Weight</span><span></span>${fRows}</div>
@@ -262,9 +262,9 @@ function mcHTML() {
   const head = mc.surfs.map(si => `<th>T${si}</th>`).join('');
   const rows = mc.cfgs.map((c, ci) => `<tr><td><input type="radio" name="mcact" data-k="mcact:${ci}"${ci === (mc.active || 0) ? ' checked' : ''} aria-label="Active"></td>
      <td><input data-k="mcn:${ci}" value="${esc(c.name || '')}" style="min-width:100px"></td>
-     ${mc.surfs.map((si, j) => `<td><span class="lde"><span class="c"><input data-k="mct:${ci}:${j}" value="${fmt(c.t[j])}" inputmode="decimal" style="width:80px">${vbtn('mct:' + ci + ':' + j, c.vt && c.vt[j])}</span></span></td>`).join('')}
-     <td><input data-k="mcf:${ci}" value="${c.fmax == null ? '' : fmt(c.fmax)}" placeholder="—" inputmode="decimal" style="width:70px"></td>
-     <td><input data-k="mca:${ci}" value="${c.ap == null ? '' : fmt(c.ap)}" placeholder="—" inputmode="decimal" style="width:70px"></td>
+     ${mc.surfs.map((si, j) => `<td><span class="lde"><span class="c"><input data-k="mct:${ci}:${j}" value="${fmt(c.t[j])}" inputmode="decimal" enterkeyhint="next" style="width:80px">${vbtn('mct:' + ci + ':' + j, c.vt && c.vt[j])}</span></span></td>`).join('')}
+     <td><input data-k="mcf:${ci}" value="${c.fmax == null ? '' : fmt(c.fmax)}" placeholder="—" inputmode="decimal" enterkeyhint="next" style="width:70px"></td>
+     <td><input data-k="mca:${ci}" value="${c.ap == null ? '' : fmt(c.ap)}" placeholder="—" inputmode="decimal" enterkeyhint="next" style="width:70px"></td>
      <td class="r">${efls[ci]}</td><td><button data-do="mcdel:${ci}" aria-label="Delete">×</button></td></tr>`).join('');
   return `<p class="small mute">Changing thicknesses (the gap <b>after</b> surface no.):</p>
     <div class="chips">${cand.map(i => `<button data-mcs="${i}" class="${mc.surfs.includes(i) ? 'pri' : ''}">T${i}</button>`).join('')}</div>
@@ -281,8 +281,8 @@ function optHTML() {
   const cfgOpt = (c) => nc > 1 ? `<select data-k="${c}"><option value="all">All</option>${sys.mc.cfgs.map((x, i) => `<option value="${i}">${i + 1}</option>`).join('')}</select>` : '';
   const crow = cons.map((c, i) => `<tr><td><select data-k="ct:${i}:t">${Object.entries(O.CON_TYPES).map(([k, d]) => `<option value="${k}"${c.t === k ? ' selected' : ''}>${d.ad}</option>`).join('')}</select></td>
      ${nc > 1 ? `<td>${cfgOpt('ct:' + i + ':cfg').replace(`value="${c.cfg ?? 'all'}"`, `value="${c.cfg ?? 'all'}" selected`)}</td>` : ''}
-     <td><input data-k="ct:${i}:v" value="${fmt(c.v)}" inputmode="decimal" style="width:90px"></td>
-     <td><input data-k="ct:${i}:w" value="${fmt(c.w ?? 1)}" inputmode="decimal" style="width:70px"></td>
+     <td><input data-k="ct:${i}:v" value="${fmt(c.v)}" inputmode="decimal" enterkeyhint="next" style="width:90px"></td>
+     <td><input data-k="ct:${i}:w" value="${fmt(c.w ?? 1)}" inputmode="decimal" enterkeyhint="next" style="width:70px"></td>
      <td class="r">${conNow(c)}</td>
      <td><button data-do="cdel:${i}" aria-label="Delete">×</button></td></tr>`).join('');
   const r = opRun;
@@ -301,10 +301,10 @@ function optHTML() {
     <h3>Thickness limits</h3>
     <div class="det">
       <label>Apply<select data-k="bon"><option value="1"${B.on !== false ? ' selected' : ''}>Yes</option><option value="0"${B.on === false ? ' selected' : ''}>No</option></select></label>
-      <label>Glass min. center<input data-k="b:gct" value="${fmt(B.gct ?? 1)}" inputmode="decimal"></label>
-      <label>Glass min. edge<input data-k="b:get" value="${fmt(B.get ?? 0.5)}" inputmode="decimal"></label>
-      <label>Air min. center<input data-k="b:act" value="${fmt(B.act ?? 0)}" inputmode="decimal"></label>
-      <label>Air min. edge<input data-k="b:aet" value="${fmt(B.aet ?? 0)}" inputmode="decimal"></label>
+      <label>Glass min. center<input data-k="b:gct" value="${fmt(B.gct ?? 1)}" inputmode="decimal" enterkeyhint="next"></label>
+      <label>Glass min. edge<input data-k="b:get" value="${fmt(B.get ?? 0.5)}" inputmode="decimal" enterkeyhint="next"></label>
+      <label>Air min. center<input data-k="b:act" value="${fmt(B.act ?? 0)}" inputmode="decimal" enterkeyhint="next"></label>
+      <label>Air min. edge<input data-k="b:aet" value="${fmt(B.aet ?? 0)}" inputmode="decimal" enterkeyhint="next"></label>
     </div>
     <p class="small mute">Gaps between mirrors are not limited.</p>`;
 }
