@@ -805,6 +805,7 @@ $('menu').addEventListener('click', e => {
   else if (a === 'exportpng') exportPng();
   else if (a === 'reverse') reverseSystem();
   else if (a === 'about') showAbout();
+  else if (a === 'claude') { ui.e = 'ai'; saveUI(); setMob('edit'); renderEdit(); }
 });
 function newDesign() {
   curId = null;
@@ -868,6 +869,7 @@ function showImport() {
 }
 function importText(text, fname) {
   text = (text || '').replace(/^\uFEFF/, '');
+  { const fm = text.match(/```(?:json)?\s*(\{[\s\S]*\})\s*```/); if (fm) text = fm[1]; else if (!/^\s*\{/.test(text) && /"surfaces"\s*:/.test(text) && text.indexOf('{') >= 0) text = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1); }
   if (!text.trim()) return toast('Nothing to import');
   try {
     if (/^\s*\{/.test(text)) {
@@ -1072,8 +1074,43 @@ function metricSummary(mt) {
   const f = mt.fields || [];
   return 'EFL ' + mt.efl + ' · RMS ' + f.map(x => x.rmsSpot_um).join(' / ') + ' µm';
 }
+function handoffText(q, withJson) {
+  const parts = ['[Anableps design]', (q || '').trim() || 'Please review this lens design: what limits it, and what would you change?', '', designText(sys), '', 'Metrics: ' + JSON.stringify(metricsOf(sys))];
+  if (withJson) parts.push('', 'If you suggest changes, also give the complete modified design as Anableps JSON in a ```json code block, same format as below, so I can import it (File → Import).', '', '```json', JSON.stringify(sys), '```');
+  return parts.join('\n');
+}
+const HO = { q: '', json: true };
+function handoffHTML() {
+  const txt = handoffText(HO.q, HO.json);
+  return `<div class="ai"><div class="ai-log"><div class="ai-hello">
+    <p>Send this design to the Claude app with your question. Anableps writes the lens table, fields, wavelengths and results into the message, opens Claude and fills it in, so you only press send.</p>
+    <p class="small mute">To bring Claude's answer back, copy the JSON it gives and use File → Import. Inside Claude itself (the artifact link), this tab becomes a live chat instead.</p></div>
+    <label class="small mute" for="hoQ">Your question (any language)</label>
+    <textarea id="hoQ" rows="4" placeholder="e.g. How can I improve the full-field spot without making it longer?">${esc(HO.q)}</textarea>
+    <label class="small" style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="hoJson"${HO.json ? ' checked' : ''}> Include the design file, so Claude can send back an importable version</label>
+    <p class="small mute" id="hoLen">${txt.length.toLocaleString('en')} characters</p>
+  </div>
+  <div class="ai-in"><div class="row"><span style="flex:1"></span>${navigator.share ? '<button data-ho="share">Share…</button>' : ''}<button data-ho="copy">Copy</button><button class="pri" data-ho="open">Open in Claude</button></div></div></div>`;
+}
+async function copyText(t) { try { await navigator.clipboard.writeText(t); return true; } catch (e) { return false; } }
+$('ebody').addEventListener('input', e => {
+  if (e.target.id === 'hoQ') { HO.q = e.target.value; const l = $('hoLen'); if (l) l.textContent = handoffText(HO.q, HO.json).length.toLocaleString('en') + ' characters'; }
+});
+$('ebody').addEventListener('change', e => { if (e.target.id === 'hoJson') { HO.json = e.target.checked; const l = $('hoLen'); if (l) l.textContent = handoffText(HO.q, HO.json).length.toLocaleString('en') + ' characters'; } });
+$('ebody').addEventListener('click', async e => {
+  const b = e.target.closest('[data-ho]'); if (!b) return;
+  const txt = handoffText(HO.q, HO.json), act = b.dataset.ho;
+  if (act === 'open') {
+    const enc = encodeURIComponent(txt), fits = enc.length <= 12000;
+    const url = 'https://claude.ai/new?q=' + (fits ? enc : encodeURIComponent((HO.q || 'Please review this lens design.') + '\n\n(The full Anableps design is on my clipboard; I will paste it below.)'));
+    window.open(url, '_blank');
+    const ok = await copyText(txt);
+    toast(fits ? (ok ? 'Opening Claude. The message is also copied, in case the box is empty.' : 'Opening Claude…') : (ok ? 'The design is long: it is copied, paste it into Claude.' : 'The design is too long for a link; use Copy.'));
+  } else if (act === 'copy') { toast(await copyText(txt) ? 'Copied. Paste it into Claude.' : 'Copy failed'); }
+  else if (act === 'share') { try { await navigator.share({ title: 'Anableps design', text: txt }); } catch (err) {} }
+});
 function aiHTML() {
-  if (!aiFn) return '<p class="small mute">Ask Claude works when Anableps is opened inside Claude.</p>';
+  if (!aiFn) return handoffHTML();
   const empty = !ai.msgs.length && !ai.busy;
   const sugg = ['Review this design: what limits it?', 'How can I improve the full-field spot?', 'Suggest a glass pair to fix the color', 'Make it shorter without losing quality'];
   return `<div class="ai">
@@ -1118,7 +1155,7 @@ async function aiSend(q) {
     if (e && e.text) ai.msgs.push({ role: 'assistant', content: e.text, props });
     else if (props.length) ai.msgs.push({ role: 'assistant', content: '…', props });
     if (code === 'cancelled') {}
-    else if (code === 'not_granted' || code === 'sampling_disabled' || code === 'not_declared' || code === 'capability_disabled') { ai.err = 'Claude is not available here.'; aiFn = null; document.querySelector('#etabs [data-t="ai"]').hidden = true; }
+    else if (code === 'not_granted' || code === 'sampling_disabled' || code === 'not_declared' || code === 'capability_disabled') { ai.err = ''; aiFn = null; toast('Claude is not available here; you can send the design to the Claude app instead.'); }
     else if (code === 'rate_limited') ai.err = e.reason === 'usage_limit' ? 'You have reached your Claude usage limit. Try again later.' : 'Too many requests right now. Try again in a moment.';
     else if (code === 'session_expired') ai.err = 'Please sign in to Claude again.';
     else if (code === 'refused') ai.err = 'Claude declined this request. Try rephrasing.';
@@ -1165,7 +1202,6 @@ function start(hot) {
   const saved = (hot && hot.sys) ? hot : LS.get(K_CUR, null);
   document.body.dataset.m = ui.m || 'edit';
   document.querySelectorAll('#mob button').forEach(b => b.classList.toggle('on', b.dataset.m === document.body.dataset.m));
-  if (ui.e === 'ai' && !aiFn) ui.e = 'lens';
   if (saved && saved.sys && saved.sys.surfaces) { curId = saved.curId || null; sys = O.normalize(saved.sys); }
   else sys = O.normalize(O.clone(self.OD_SAMPLES.find(s => s.id === 'triplet').sys));
   recompute(); renderEdit();
