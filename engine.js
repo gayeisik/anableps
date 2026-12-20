@@ -114,11 +114,13 @@ function normalize(sys) {
   sys.surfaces.forEach(s => {
     s.r = +s.r || 0; s.t = s.t == null || s.t === '' ? 0 : +s.t; s.k = +s.k || 0; s.mat = s.mat || '';
     if (s.a) s.a = s.a.map(v => +v || 0);
+    if (s.pf != null) { s.pf = +s.pf || 0; if (!s.pf) delete s.pf; else { s.r = 0; s.k = 0; delete s.a; delete s.va; delete s.vk; delete s.vr; delete s.dif; delete s.vd; } }
     if (s.dif) { const d = s.dif; d.m = d.m == null ? 1 : +d.m || 0; d.R = +d.R > 0 ? +d.R : 10; d.p = (d.p || []).map(v => +v || 0); }
   });
   if (!sys.surfaces.some(s => s.stop)) sys.surfaces[1].stop = true;
   sys.mats = sys.mats || [];
   sys.opt = sys.opt || {};
+  if (sys.afocal) sys.afocal = true; else delete sys.afocal;
   if (sys.mc && (!sys.mc.cfgs || !sys.mc.cfgs.length)) delete sys.mc;
   return sys;
 }
@@ -135,14 +137,16 @@ function build(sys, ci) {
   const s = [];
   for (let i = 0; i < N; i++) {
     const o = src[i];
-    const r = +o.r || 0, c = r === 0 ? 0 : 1 / r;
+    const pf = i > 0 && i < N - 1 ? +o.pf || 0 : 0;      // paraxial (ideal) lens: focal length, flat surface
+    const r = pf ? 0 : +o.r || 0, c = r === 0 ? 0 : 1 / r;
     let t = +o.t || 0;
     if (i === 0 && (t >= 1e9 || !isFinite(t))) t = Infinity;
     const mat = resolveMat(o.mat, sys.mats);
     if (!mat) err.push((i === 0 ? 'Object' : 'Surface ' + i) + ': unknown material "' + o.mat + '"');
-    const a = (o.a || []).map(v => +v || 0);
-    s.push({ c, k: +o.k || 0, a, hasA: a.some(v => v !== 0), t, sd: +o.sd > 0 ? +o.sd : 0, sdFix: +o.sd > 0,
-      mirror: !!(mat && mat.mirror), stop: !!o.stop, mat: mat || AIR, ts: o.ts || '', dif: mkDif(o.dif, waves) });
+    const a = pf ? [] : (o.a || []).map(v => +v || 0);
+    if (pf && mat && mat.mirror) err.push('Surface ' + i + ': an ideal lens cannot be a mirror');
+    s.push({ pf, c, k: pf ? 0 : +o.k || 0, a, hasA: a.some(v => v !== 0), t, sd: +o.sd > 0 ? +o.sd : 0, sdFix: +o.sd > 0,
+      mirror: !!(mat && mat.mirror), stop: !!o.stop, mat: mat || AIR, ts: o.ts || '', dif: pf ? null : mkDif(o.dif, waves) });
   }
   if (cfg && mc.surfs) mc.surfs.forEach((si, j) => { if (s[si] && cfg.t && cfg.t[j] != null && cfg.t[j] !== '') s[si].t = +cfg.t[j]; });
   // ortamlar (yüzeyden sonraki ortam, işaretli kırılma indisi)
@@ -165,16 +169,27 @@ function build(sys, ci) {
   const ap = { type: sys.ap.type, v: +sys.ap.v };
   if (cfg && cfg.ap != null && cfg.ap !== '') ap.v = +cfg.ap;
   const M = { s, n, sgn, N, waves, ww, W, stop, objInf: !isFinite(s[0].t), fields: fl, ftype: sys.fields.type || 'angle',
-    ap, prim: Math.min(sys.prim || 0, W - 1), aim: !!sys.rayAim, err, ci, z: [] };
+    ap, prim: Math.min(sys.prim || 0, W - 1), aim: !!sys.rayAim, err, ci, z: [], afocal: !!sys.afocal, FA: AFOCAL_F };
+  M.imgS = M.afocal ? N : N - 1;   // afocal: N = image surface followed by the virtual ideal lens and its focal plane
   if (!M.objInf && M.ftype === 'angle') M.ftype = 'height';
   if (M.objInf && M.ftype === 'height') M.ftype = 'angle';
   positions(M);
   pupil(M);
-  for (let i = 1; i < N - 1; i++) if (s[i].ts === 'f') {
+  if (M.afocal && M.ap.type === 'FNO' && !isFinite(M.efl)) err.push('An F/# aperture is not defined for an afocal system; use entrance pupil diameter');
+  for (let i = 1; i < N - 1; i++) if (s[i].ts === 'f' && !(M.afocal && i === N - 2)) {
     const m = marginalStart(M), r = pTrace(M, M.prim, m.y, m.nu, 1, i);
     if (Math.abs(r.nu) > 1e-15) { s[i].t = -r.y * M.n[i][M.prim] / r.nu; positions(M); pupil(M); }
   }
+  setLensObj(M);
   return M;
+}
+function setLensObj(M) {
+  const N = M.N, w = M.prim;
+  if (!M.afocal && !M.s.some(x => x.pf)) return;
+  const m = marginalStart(M), rec = [];
+  const r = pTrace(M, w, m.y, m.nu, 1, N - 2, rec);
+  rec.forEach(e => { const S = M.s[e.i]; if (S.pf) S.zQ = lensObjDist(M, e.i, e.y, e.nu); });
+  if (M.afocal) { const y = r.y + M.s[N - 2].t * r.nu / M.n[N - 2][w]; M.zQA = lensObjDist(M, N - 1, y, r.nu); }
 }
 // Diffractive phase (Zemax Binary 2 convention): phi(r) = m * sum_i p_i (r/R)^(2i), radians.
 function mkDif(d, waves) {
@@ -184,6 +199,33 @@ function mkDif(d, waves) {
 }
 function difPhase(d, rho) { const u = rho / d.R2; let s = 0, uu = u; for (let i = 0; i < d.p.length; i++) { s += d.p[i] * uu; uu *= u; } return d.m * s; }
 function difG(d, rho) { const u = rho / d.R2; let s = 0, uu = 1; for (let i = 0; i < d.p.length; i++) { s += (i + 1) * d.p[i] * uu; uu *= u; } return 2 * d.m * s / d.R2; }  // (dphi/dr)/r
+// Afocal image space: the beam leaving the last surface is focused by a perfect lens of focal length AFOCAL_F
+// placed at the image surface. At its focal plane 1 mm = 1 mrad, 1 µm = 1 µrad and 1 lp/mm = 1 cycle/mrad.
+const AFOCAL_F = 1000;
+// Ideal (paraxial) lens of focal length f in a medium of index n. Directions follow the linear map
+// tan' = tan − h/f (every conjugate images perfectly). The OPL change makes the paraxial object point Q of the
+// beam (zQ = its distance along the beam, negative = real object; ±Infinity = collimated) image without
+// aberration; Q is found on each ray's own line, so field and aberrated input are handled ray by ray.
+const BIG = 1e12;
+function idealLens(n, f, zQ, x, y, L, Mm, Nn) {
+  const aN = Math.abs(Nn) || 1e-300, sgn = Nn < 0 ? -1 : 1, tx = L / aN, ty = Mm / aN;
+  if (!isFinite(zQ) || Math.abs(zQ) > BIG) zQ = zQ < 0 ? -BIG : BIG;
+  let iz = 1 / f + 1 / zQ; if (Math.abs(iz) < 1 / BIG) iz = iz < 0 ? -1 / BIG : 1 / BIG;
+  const zI = 1 / iz;
+  const qx = x + tx * zQ, qy = y + ty * zQ, px = qx * zI / zQ, py = qy * zI / zQ;
+  // |X−Q| − |Q| and |X−Q'| − |Q'|, written so that far points lose no precision
+  const r2 = x * x + y * y;
+  const dQ = (r2 - 2 * (x * qx + y * qy)) / (Math.sqrt((x - qx) ** 2 + (y - qy) ** 2 + zQ * zQ) + Math.sqrt(qx * qx + qy * qy + zQ * zQ));
+  const dI = (r2 - 2 * (x * px + y * py)) / (Math.sqrt((x - px) ** 2 + (y - py) ** 2 + zI * zI) + Math.sqrt(px * px + py * py + zI * zI));
+  const dopl = n * (Math.sign(zQ) * dQ - Math.sign(zI) * dI);
+  const ux = tx - x / f, uy = ty - y / f, q = 1 / Math.sqrt(1 + ux * ux + uy * uy);
+  return { L: ux * q, M: uy * q, N: sgn * q, dopl };
+}
+// paraxial object distance (along the beam) of the marginal ray at surface i, after any flat-surface refraction
+function lensObjDist(M, i, y, nu) {
+  const n = Math.abs(M.n[i][M.prim]);
+  return Math.abs(nu) < 1e-15 * Math.max(1, Math.abs(y)) ? -Infinity : -y * n / nu;
+}
 function positions(M) {
   const z = M.z; z.length = M.N;
   z[0] = M.objInf ? -Infinity : -M.s[0].t; z[1] = 0;
@@ -198,8 +240,17 @@ function pTrace(M, w, y, nu, i0, i1, rec) {
     if (rec) rec.push({ i, y, nu });
     nu = nu - y * s.c * (na - nb);
     if (s.dif) nu += y * s.dif.dP[w] * M.sgn[i];
+    if (s.pf) nu -= y * Math.abs(na) / s.pf;
     if (i < i1) y = y + s.t * nu / na;
   }
+  return { y, nu };
+}
+// paraxial ray (at surface N-2, after refraction) carried to the image plane: the image surface, or in afocal
+// mode the focal plane of the virtual lens
+function pOut(M, w, r) {
+  const N = M.N, nI = M.n[N - 2][w], tI = M.s[N - 2].t;
+  let y = r.y + tI * r.nu / nI, nu = r.nu;
+  if (M.afocal) { const aN = Math.abs(M.n[N - 1][w]); nu = nu - y * aN / M.FA; y = y + M.FA * nu / aN; }
   return { y, nu };
 }
 function heightAt(M, w, y, nu, si) {
@@ -252,19 +303,27 @@ function paraxial(M) {
   const uc = ck.nu / nI;
   const zXPrel = Math.abs(uc) < 1e-15 ? Infinity : -ck.y / uc;
   const yXP = mk.y + (mk.nu / nI) * zXPrel;
-  const imgH = ck.y + tI * ck.nu / nI;
+  const mO = pOut(M, w, mk), cO = pOut(M, w, ck);
+  const imgH = cO.y;
+  // afocal: angular magnification (tan out / tan in, paraxial) and output half-angle at the max field
+  let amag = NaN, outAng = NaN;
+  if (M.objInf) { const c1 = chiefStart(M, 1), k1 = pTrace(M, w, c1.y, c1.nu, 1, N - 2); amag = (k1.nu / Math.abs(nI)) / (c1.nu / Math.abs(M.n[0][w])); }
+  outAng = Math.atan(Math.abs(ck.nu / nI)) / D2R;
+  const naI = Math.abs(mO.nu);
   const n0 = M.n[0][w];
   const H = n0 * ((c0.nu / n0) * m0.y - (m0.nu / n0) * c0.y);
   let ttl = 0; for (let i = 1; i < N - 1; i++) ttl += M.s[i].t;
   return {
     efl: M.efl, bfl: pid, epd: 2 * M.Rep, zEP: M.zEP, ttl,
     fno: isFinite(M.efl) ? Math.abs(M.efl) / (2 * M.Rep) : Infinity,
-    wfno: Math.abs(mk.nu) < 1e-15 ? Infinity : 1 / (2 * Math.abs(mk.nu)),
-    na: Math.abs(mk.nu),
-    xpd: isFinite(zXPrel) ? 2 * Math.abs(yXP) : Infinity,
+    wfno: naI < 1e-15 ? Infinity : 1 / (2 * naI),
+    na: naI,
+    xpd: isFinite(zXPrel) ? 2 * Math.abs(yXP) : Math.abs(2 * mk.y),   // afocal-like output with a parallel chief ray: beam size
     xpz: isFinite(zXPrel) ? zXPrel - tI : Infinity,  // exit pupil, relative to image plane
-    zXPg: M.z[N - 2] + zXPrel,
-    imgH, mag: M.objInf ? 0 : m0.nu / mk.nu, H, fmax, stopR: M.Rs
+    eyeRel: zXPrel,                                  // exit pupil, relative to the last surface
+    zXPg: M.afocal ? M.z[N - 1] : M.z[N - 2] + zXPrel,
+    imgH, mag: M.objInf || M.afocal ? 0 : m0.nu / mO.nu, H, fmax, stopR: M.Rs, afocal: M.afocal, amag, outAng,
+    collim: Math.abs(mk.nu) < 1e-12 * Math.max(1, Math.abs(mk.y))
   };
 }
 
@@ -314,7 +373,8 @@ function intersect(s, x, y, z, L, Mm, Nn) {
 // Işını p0'dan (global) yüzey 1..toSurf boyunca izler.
 function trace(M, w, x, y, z, L, Mm, Nn, opl, toSurf, rec) {
   let vig = 0;
-  const s = M.s, n = M.n;
+  const s = M.s, n = M.n, toF = toSurf >= M.N;
+  if (toF) toSurf = M.N - 1;
   for (let i = 1; i <= toSurf; i++) {
     const S = s[i], zl = z - M.z[i];
     const t = intersect(S, x, y, zl, L, Mm, Nn);
@@ -349,6 +409,13 @@ function trace(M, w, x, y, z, L, Mm, Nn, opl, toSurf, rec) {
         L = mu * L + g * nx; Mm = mu * Mm + g * ny; Nn = mu * Nn + g * nz;
       }
     }
+    if (S.pf) { const q = idealLens(Math.abs(n[i][w]), S.pf, S.zQ, x, y, L, Mm, Nn); L = q.L; Mm = q.M; Nn = q.N; opl += q.dopl; }
+  }
+  if (toF && M.afocal) {   // virtual perfect lens at the image surface, then on to its focal plane
+    const nI = Math.abs(n[M.N - 1][w]), q = idealLens(nI, M.FA, M.zQA, x, y, L, Mm, Nn);
+    L = q.L; Mm = q.M; Nn = q.N; opl += q.dopl;
+    const t = M.FA / Math.abs(Nn);
+    x += t * L; y += t * Mm; z += t * Nn; opl += nI * t;
   }
   return { ok: true, x, y, z, L, M: Mm, N: Nn, opl, vig };
 }
@@ -412,7 +479,7 @@ const AIMFAIL = { ok: false, fail: 0, why: 'aim' };
 function rayTo(M, aim, px, py, to, rec) {
   const XY = aim.solve(px, py);
   if (!XY) return AIMFAIL;
-  return aim.go(XY[0], XY[1], to == null ? M.N - 1 : to, rec);
+  return aim.go(XY[0], XY[1], to == null ? M.imgS : to, rec);
 }
 
 /* ============================ Sampling ============================ */
@@ -496,8 +563,8 @@ function fieldCurves(M, npts) {
   // paraksiyal referans (birim alan başına görüntü yüksekliği)
   const w0 = M.prim, nI = M.n[N - 2][w0], tI = M.s[N - 2].t;
   let hp;
-  if (M.objInf) { const n0 = M.n[0][w0]; const r = pTrace(M, w0, -M.zEP, n0, 1, N - 2); hp = r.y + tI * r.nu / nI; }
-  else { const t0 = M.s[0].t, u = -1 / (M.zEP + t0), n0 = M.n[0][w0]; const r = pTrace(M, w0, 1 + u * t0, n0 * u, 1, N - 2); hp = r.y + tI * r.nu / nI; }
+  if (M.objInf) { const n0 = M.n[0][w0]; const r = pTrace(M, w0, -M.zEP, n0, 1, N - 2); hp = pOut(M, w0, r).y; }
+  else { const t0 = M.s[0].t, u = -1 / (M.zEP + t0), n0 = M.n[0][w0]; const r = pTrace(M, w0, 1 + u * t0, n0 * u, 1, N - 2); hp = pOut(M, w0, r).y; }
   for (let w = 0; w < M.W; w++) { res.T.push([]); res.S.push([]); }
   const wl = M.waves.indexOf(Math.min(...M.waves)), wh = M.waves.indexOf(Math.max(...M.waves));
   for (let k = 0; k < npts; k++) {
@@ -705,6 +772,7 @@ function seidel(M) {
       add(row, surf(c - half, ns, n2, dS, d2, 0));
       row.dif = true;
     }
+    if (s.pf) { const k = Math.abs(n2) / s.pf; nu -= y * k; nub -= yb * k; row.pf = true; }   // ideal lens: no aberration
     rows.push(row);
     y = y + s.t * nu / n2; yb = yb + s.t * nub / n2;
   }
@@ -786,6 +854,10 @@ const OPS = {
   ISFN: { zx: 'ISFN', ad: 'Paraxial image-space F/#', m: '=', unit: '', g: 'First order' },
   MAG:  { zx: 'PMAG', ad: 'Paraxial magnification', m: '=', unit: '', g: 'First order' },
   IMH:  { zx: 'PIMH', ad: 'Paraxial image height (max field)', m: '=', unit: 'mm', g: 'First order' },
+  AMAG: { zx: 'AMAG', ad: 'Angular magnification (paraxial)', m: '=', unit: '', g: 'First order' },
+  EXPD: { zx: 'EXPD', ad: 'Exit pupil diameter', m: '=', unit: 'mm', g: 'First order' },
+  EXPP: { zx: 'EXPP', ad: 'Exit pupil position (from image surface)', m: '=', unit: 'mm', g: 'First order' },
+  ERLF: { zx: 'ERLF', ad: 'Eye relief (exit pupil from last surface) ≥', m: '>', unit: 'mm', g: 'First order' },
   POWR: { zx: 'POWR', ad: 'Surface power', m: '=', unit: '1/mm', p: ['s'], g: 'First order' },
   TTL:  { zx: 'TOTR', ad: 'Total track (S1 → image) ≤', m: '<', unit: 'mm', g: 'Lengths' },
   BFL:  { zx: 'BACK', ad: 'Back distance (last thickness) ≥', m: '>', unit: 'mm', g: 'Lengths' },
@@ -824,6 +896,10 @@ function opValue(M, ctx, c) {
     case 'ISFN': return P.fno;
     case 'MAG': return P.mag;
     case 'IMH': return P.imgH;
+    case 'AMAG': return P.amag;
+    case 'EXPD': return P.xpd;
+    case 'EXPP': return P.xpz;
+    case 'ERLF': return P.eyeRel;
     case 'POWR': { const i = surf(1); if (i < 1 || i > N - 2) return NaN; const w = M.prim; return M.s[i].c * (M.n[i][w] - M.n[i - 1][w]); }
     case 'TTL': return P.ttl;
     case 'BFL': return M.s[N - 2].t;
@@ -1025,7 +1101,7 @@ class Optimizer {
       const f1 = d.res.length === m ? ss(d.res) : Infinity;
       if (f1 < this.f) { this.r = d.res; this.f = f1; this.rms = d.rms; this.lambda = Math.max(1e-9, this.lambda * 0.3); accepted = true; break; }
       V.forEach((v, j) => setVar(sys, v, x[j]));
-      this.lambda *= 6;
+      this.lambda = Math.min(1e10, this.lambda * 6);   // capped, so a later SD refresh can still move on
     }
     this.iter++;
     if (this.iter % 3 === 0) { this.refreshSD(); const d = meritResiduals(sys, this.opts, this.sd, true); this.r = d.res; this.f = ss(d.res); this.rms = d.rms; }
@@ -1069,7 +1145,7 @@ function zmxImport(text) {
       case 'PWAV': pwav = num(tk[1]); break;
       case 'MNUM': if (num(tk[1]) > 1) warn.add('Multi-configuration (MNUM) was not imported'); break;
       case 'SURF': cur = { r: 0, t: 0, mat: '', k: 0 }; sys.surfaces[num(tk[1])] = cur; break;
-      case 'TYPE': if (cur) { const ty = tk[1]; if (ty === 'EVENASPH') cur._ea = true; else if (ty === 'BINARY_2') { cur._ea = true; cur._b2 = true; } else if (ty !== 'STANDARD') { warn.add('Unsupported surface type ' + ty + ' imported as standard'); } } break;
+      case 'TYPE': if (cur) { const ty = tk[1]; if (ty === 'PARAXIAL') cur._pl = true; else if (ty === 'EVENASPH') cur._ea = true; else if (ty === 'BINARY_2') { cur._ea = true; cur._b2 = true; } else if (ty !== 'STANDARD') { warn.add('Unsupported surface type ' + ty + ' imported as standard'); } } break;
       case 'CURV': if (cur) { const c = num(tk[1]) / scale; cur.r = c === 0 ? 0 : 1 / c; } break;
       case 'DISZ': if (cur) cur.t = /INF/i.test(tk[1]) ? 1e10 : num(tk[1]) * scale; break;
       case 'CONI': if (cur) cur.k = num(tk[1]); break;
@@ -1099,8 +1175,9 @@ function zmxImport(text) {
       if (R > 0 && p.length) s.dif = { m: s._p && s._p[0] != null ? s._p[0] : 1, R, p };
       warn.add('Binary 2 diffractive surface imported; check order, normalization radius and coefficients');
     }
+    if (s._pl) { const f = (s._p && s._p[1] || 0) * scale; if (f) { s.pf = f; s.r = 0; } if (s._p && s._p[2]) warn.add('Paraxial surface OPD mode ' + s._p[2] + ' imported as mode 0 (perfect)'); }
     if (s._sdfix && s._sd > 0) s.sd = s._sd;
-    delete s._ea; delete s._p; delete s._sd; delete s._sdfix; delete s._b2; delete s._x;
+    delete s._pl; delete s._ea; delete s._p; delete s._sd; delete s._sdfix; delete s._b2; delete s._x;
   });
   if (ftype === 1) sys.fields.type = 'height';
   else if (ftype > 1) { warn.add('Image-height field type is not supported; values imported as angles'); }
@@ -1133,9 +1210,10 @@ function zmxExport(sys, ci) {
     const o = sys.surfaces[i];
     L.push('SURF ' + i);
     if (s.stop && i === M.stop) L.push('  STOP');
-    L.push('  TYPE ' + (s.dif ? 'BINARY_2' : s.hasA ? 'EVENASPH' : 'STANDARD'));
+    L.push('  TYPE ' + (s.pf ? 'PARAXIAL' : s.dif ? 'BINARY_2' : s.hasA ? 'EVENASPH' : 'STANDARD'));
     if (o.note) L.push('  COMM ' + o.note);
     L.push('  CURV ' + zmxNum(s.c) + ' 0 0 0 0 ""');
+    if (s.pf) L.push('  PARM 1 ' + zmxNum(s.pf), '  PARM 2 0');
     if (s.hasA || s.dif) { L.push('  PARM 1 0'); s.a.forEach((v, j) => L.push('  PARM ' + (j + 2) + ' ' + zmxNum(v))); }
     if (s.dif) {
       L.push('  PARM 0 ' + zmxNum(s.dif.m));
@@ -1159,7 +1237,7 @@ function zmxExport(sys, ci) {
 const API = {
   D2R, MAT, resolveMat, glassInfo, modelFn, clone, normalize, build, cfgCount, paraxial, pTrace, marginalStart, chiefStart, maxField,
   trace, makeAimer, rayTo, hexPupil, autoSD, spot, rayFan, fieldCurves, opdFan, wavefrontStats, mtf, seidel, layoutRays,
-  sagAt, edgeThick, collectVars, getVar, setVar, Optimizer, meritResiduals, CON_TYPES, OPS, opValue, perturbVars, zmxImport, zmxExport, decodeZmx
+  sagAt, edgeThick, opdRef, opdWaves, collectVars, getVar, setVar, Optimizer, meritResiduals, CON_TYPES, OPS, opValue, perturbVars, zmxImport, zmxExport, decodeZmx
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Optics = API;
 })(typeof self !== 'undefined' ? self : this);

@@ -26,6 +26,8 @@ function parseNum(s, inf) {
   if (s === '') return null;
   const v = Number(s); return isFinite(v) ? v : NaN;
 }
+const AF = () => !!(M && M.afocal);
+const uS = () => AF() ? 'µrad' : 'µm', uL = () => AF() ? 'mrad' : 'mm', uF = () => AF() ? 'cyc/mrad' : 'lp/mm';
 const um = v => isFinite(v) ? (v * 1000 < 10 ? (v * 1000).toFixed(2) : (v * 1000).toFixed(1)) : '—';
 function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove('show'), 2600); }
 
@@ -84,9 +86,15 @@ function renderStrip() {
   const nc = O.cfgCount(sys);
   if (nc > 1) h += `<div class="k"><span>Config</span><select id="cfgSel">${sys.mc.cfgs.map((c, i) => `<option value="${i}"${i === (sys.mc.active || 0) ? ' selected' : ''}>${i + 1}. ${esc(c.name || '')}</option>`).join('')}</select></div>`;
   if (M.err.length) { el.innerHTML = h + `<span class="err">${esc(M.err[0])}${M.err.length > 1 ? ' (+' + (M.err.length - 1) + ')' : ''}</span>`; bindCfgSel(); return; }
-  h += k('EFL', fx(P.efl), 'mm') + k('F/#', fx(P.fno)) + k('Working F/#', fx(P.wfno)) + k('BFL', fx(P.bfl), 'mm') + k('Total track', fx(P.ttl), 'mm') + k('Image height', fx(Math.abs(P.imgH)), 'mm');
-  if (!M.objInf) h += k('Magnification', fx(P.mag, 4));
-  try { const s0 = O.spot(M, 0, 4); h += k('On-axis RMS', um(s0.rms), 'µm'); } catch (e) {}
+  if (M.afocal) {
+    h += '<div class="k"><span>Image space</span><b>Afocal</b></div>';
+    h += M.objInf ? k('Angular mag.', fx(P.amag, 3) + '×') : k('EFL', fx(P.efl), 'mm');
+    h += k('Exit pupil Ø', fx(P.xpd), 'mm') + k('Eye relief', fx(P.eyeRel), 'mm') + k('Output half-angle', fx(P.outAng), '°') + k('Total track', fx(P.ttl), 'mm');
+  } else {
+    h += k('EFL', fx(P.efl), 'mm') + k('F/#', fx(P.fno)) + k('Working F/#', fx(P.wfno)) + k('BFL', fx(P.bfl), 'mm') + k('Total track', fx(P.ttl), 'mm') + k('Image height', fx(Math.abs(P.imgH)), 'mm');
+    if (!M.objInf) h += k('Magnification', fx(P.mag, 4));
+  }
+  try { const s0 = O.spot(M, 0, 4); h += k('On-axis RMS', um(s0.rms), uS()); } catch (e) {}
   el.innerHTML = h; bindCfgSel();
 }
 function bindCfgSel() {
@@ -144,11 +152,11 @@ function lensHTML() {
     }
     const autoSd = SD && SD[i] ? fmt(SD[i], 4) : '';
     rows += `<tr${sel}><td class="n"><button data-sel="${i}">${lab}</button></td>
-      <td>${i === 0 ? '<span class="mute small">' + (M && M.objInf ? 'infinity' : 'object') + '</span>' : `<div class="c"><input data-k="r:${i}" value="${s.r ? fmt(s.r) : 'inf'}" inputmode="decimal" enterkeyhint="next" aria-label="Radius ${i}">${vbtn('r:' + i, s.vr)}</div>`}</td>
+      <td>${i === 0 ? '<span class="mute small">' + (M && M.objInf ? 'infinity' : 'object') + '</span>' : s.pf ? `<button class="tag pl" data-sel="${i}" title="Ideal (paraxial) lens">ideal f ${fmt(s.pf)}</button>` : `<div class="c"><input data-k="r:${i}" value="${s.r ? fmt(s.r) : 'inf'}" inputmode="decimal" enterkeyhint="next" aria-label="Radius ${i}">${vbtn('r:' + i, s.vr)}</div>`}</td>
       <td>${tcell}</td>
       <td>${i < N - 1 ? `<input class="mat${mat ? '' : ' bad'}" data-k="m:${i}" value="${esc(s.mat)}" list="matlist" autocapitalize="characters" spellcheck="false" aria-label="Material ${i}">` : ''}</td>
       <td>${i > 0 ? `<input class="sd${s.sd ? '' : ' auto'}" data-k="sd:${i}" value="${s.sd ? fmt(s.sd) : ''}" placeholder="${autoSd}" inputmode="decimal" enterkeyhint="next" aria-label="Semi-diameter ${i}">` : ''}</td>
-      <td>${i > 0 ? `<div class="c"><input class="k" data-k="k:${i}" value="${s.k ? fmt(s.k) : '0'}" inputmode="decimal" enterkeyhint="next" aria-label="Conic ${i}">${vbtn('k:' + i, s.vk)}</div>` : ''}</td>
+      <td>${i > 0 && !s.pf ? `<div class="c"><input class="k" data-k="k:${i}" value="${s.k ? fmt(s.k) : '0'}" inputmode="decimal" enterkeyhint="next" aria-label="Conic ${i}">${vbtn('k:' + i, s.vk)}</div>` : ''}</td>
       <td>${s.a && s.a.some(v => v) ? '<span class="tag">asph</span>' : ''}${s.dif ? '<span class="tag dif">DOE</span>' : ''}${s.note ? `<span class="tag">${esc(s.note.slice(0, 14))}</span>` : ''}</td></tr>`;
   });
   return `<div class="ltools">
@@ -176,6 +184,13 @@ function difHTML(i, s) {
     <p class="small mute">Phase φ = M·Σ Aᵢ ρ²ⁱ radians, ρ = r / norm. radius, same as Zemax Binary 2. Negative A1 = positive power.${K ? ` Diffractive power at the primary λ: ${K.toExponential(4)} mm⁻¹ (f = ${fx(1 / K, 2)} mm).` : ''} All light is assumed to go into the chosen order (no efficiency model).</p>
     <div class="row"><button data-do="difoff">Remove diffractive</button></div>`;
 }
+function plHTML(i, s) {
+  if (!s.pf) return `<div class="row" style="margin-top:10px"><button data-do="plon">+ Make ideal lens</button></div>`;
+  return `<h3>Ideal (paraxial) lens</h3>
+    <div class="det"><label>Focal length (mm)<input data-k="pf:${i}" value="${fmt(s.pf)}" inputmode="decimal" enterkeyhint="next"></label></div>
+    <p class="small mute">A flat, aberration-free, dispersion-free thin lens, like the Zemax paraxial surface (OPD mode 0): every ray leaves towards the point its direction focuses to, and the paraxial object point of the beam images without aberration. Use it for first-order layouts, or to focus an afocal beam.</p>
+    <div class="row"><button data-do="ploff">Make a normal surface</button></div>`;
+}
 function detailHTML() {
   const i = ui.sel, S = sys.surfaces, N = S.length; if (i <= 0 || i >= N) return '';
   const s = S[i], a = s.a || [], va = s.va || [];
@@ -190,12 +205,13 @@ function detailHTML() {
       <label>Note<input data-k="note:${i}" value="${esc(s.note || '')}"></label>
       ${i < N - 1 ? `<label>Thickness solve<select data-k="ts:${i}"><option value="">None</option><option value="f"${s.ts === 'f' ? ' selected' : ''}>Paraxial focus</option></select></label>` : ''}
       <label>Aperture stop<select data-k="stop:${i}"><option value="0">No</option><option value="1"${s.stop ? ' selected' : ''}>Yes</option></select></label>
-      ${asf}
+      ${s.pf ? '' : asf}
     </div>
-    ${i < N - 1 ? difHTML(i, s) : ''}
+    ${i < N - 1 ? plHTML(i, s) : ''}
+    ${i < N - 1 && !s.pf ? difHTML(i, s) : ''}
     <p class="small mute">${gi ? `Material: nd ${gi.nd.toFixed(5)}, vd ${gi.vd.toFixed(2)}` : 'Medium: air'}${M && M.s[i].mat && M.s[i].mat.range ? `, valid range ${M.s[i].mat.range[0]}–${M.s[i].mat.range[1]} µm` : ''}
     ${isFinite(sag) ? ` · Sag at edge ${fx(sag, 3)} mm` : ''}${et ? ` · Edge thickness to next surface ${et}` : ''}</p>
-    <p class="small mute">Even asphere: z = c·r²/(1+√(1−(1+k)c²r²)) + A4·r⁴ + A6·r⁶ + …</p></div>`;
+    ${s.pf ? '' : '<p class="small mute">Even asphere: z = c·r²/(1+√(1−(1+k)c²r²)) + A4·r⁴ + A6·r⁶ + …</p>'}</div>`;
 }
 
 /* ---- System ---- */
@@ -240,6 +256,9 @@ function sysHTML() {
     <h3>Ray aiming</h3>
     <div class="row"><select data-k="aim"><option value="0"${!sys.rayAim ? ' selected' : ''}>Paraxial (fast)</option><option value="1"${sys.rayAim ? ' selected' : ''}>Real (for wide angles)</option></select>
     <span class="small mute">Real aiming is recommended for wide-angle lenses and when the stop is buried inside the system.</span></div>
+    <h3>Image space</h3>
+    <div class="row"><select data-k="afoc"><option value="0"${!sys.afocal ? ' selected' : ''}>Focal (image at the image surface)</option><option value="1"${sys.afocal ? ' selected' : ''}>Afocal (collimated output)</option></select>
+    <span class="small mute">Afocal: for telescopes, beam expanders, extenders and collimators. Analyses are in angle: spots and fans in µrad, MTF in cycles/mrad, field curvature in diopters; the OPD is relative to a plane wave. The last thickness is the distance to the eye / image surface plane.</span></div>
     <h3>Custom materials</h3>
     ${mats ? `<table class="t"><thead><tr><th>Name</th><th>Type</th><th>Coefficients</th><th></th></tr></thead><tbody>${mats}</tbody></table>` : '<p class="small mute">For a glass or chalcogenide that is not in the catalog, give it a name and coefficients, then use that name in the lens table.</p>'}
     <div class="row"><button data-do="cmadd">+ Add material</button></div>
@@ -313,19 +332,19 @@ function optHTML() {
       <div class="l2">${prm}${nc > 1 ? `<label class="pp">Config${cfgSel(i, c)}</label>` : ''}
         <label class="pp">Target <b class="ms">${MSYM[d.m]}</b><input data-k="ct:${i}:v" value="${fmt(c.v ?? 0)}" inputmode="decimal" enterkeyhint="next" class="tgi"></label>
         <label class="pp">Weight<input data-k="ct:${i}:w" value="${fmt(c.w ?? 1)}" inputmode="decimal" enterkeyhint="next"></label>
-        <span class="vp"><span class="val">${fv(now, d.unit)} <span class="mute">${esc(d.unit)}</span></span><span class="pc">${c.off ? '' : pct(det ? det.det.ops[i] : 0) + '%'}</span></span></div></div>`;
+        <span class="vp"><span class="val">${fv(now, d.unit)} <span class="mute">${esc(AF() && d.unit === 'µm' ? 'µrad' : d.unit)}</span></span><span class="pc">${c.off ? '' : pct(det ? det.det.ops[i] : 0) + '%'}</span></span></div></div>`;
   }).join('');
   const spotRow = `<div class="op dflt${SP.on === false ? ' off' : ''}">
       <div class="l1"><span class="no">0</span><input type="checkbox" data-k="sp:on"${SP.on === false ? '' : ' checked'} aria-label="Active"><span class="dt"><b>Default</b> · RMS spot radius (centroid), all fields &amp; λ</span></div>
       <div class="l2"><label class="pp">Target <b class="ms">=</b> 0</label><label class="pp">Weight<input data-k="sp:w" value="${fmt(SP.w ?? 1)}" inputmode="decimal" enterkeyhint="next"></label>
-        <span class="vp"><span class="val">${det ? um(det.rms) : '—'} <span class="mute">µm</span></span><span class="pc">${SP.on === false ? '' : pct(det ? det.det.spot : 0) + '%'}</span></span></div></div>`;
+        <span class="vp"><span class="val">${det ? um(det.rms) : '—'} <span class="mute">${uS()}</span></span><span class="pc">${SP.on === false ? '' : pct(det ? det.det.spot : 0) + '%'}</span></span></div></div>`;
   const bRow = B.on !== false && det && det.det.bounds > 0 ? `<div class="op dflt"><div class="l2"><span class="warn">Thickness limits below are violated</span><span class="pc">${pct(det.det.bounds)}%</span></div></div>` : '';
   const r = opRun, glob = r && r.mode === 'global';
   const merit = det ? Math.sqrt(tot / Math.max(1, det.res.length)) : NaN;
   return `<div class="optstat">
       <div><span>Variables</span><b class="big">${vars.length}</b></div>
       <div><span>Merit</span><b class="big" id="oMerit">${r ? (glob ? r.bestMerit : r.op.merit()).toExponential(3) : isFinite(merit) ? merit.toExponential(3) : '—'}</b></div>
-      <div><span>RMS spot (all)</span><b class="big" id="oRms">${r ? um(glob ? r.bestRms : r.op.rms) : det ? um(det.rms) : '—'}</b> <span>µm</span></div>
+      <div><span>RMS spot (all)</span><b class="big" id="oRms">${r ? um(glob ? r.bestRms : r.op.rms) : det ? um(det.rms) : '—'}</b> <span>${uS()}</span></div>
       <div><span>${glob ? 'Trials' : 'Iteration'}</span><b class="big" id="oIt">${r ? (glob ? r.trials : r.op.iter) : 0}</b></div>
     </div>
     <div class="row">${r ? '<button class="pri" data-do="ostop">Stop</button>' : '<button class="pri" data-do="orun">Optimize</button><button data-do="oglob">Global search</button><button data-do="ofocus">Quick focus</button>'}</div>
@@ -385,6 +404,8 @@ $('ebody').addEventListener('change', e => {
     case 'ww': { const v = num(); if (v == null) return; commit(s => { s.waves[i].w = v; }); break; }
     case 'prim': commit(s => { s.prim = i; }); break;
     case 'aim': commit(s => { s.rayAim = val === '1'; }); break;
+    case 'afoc': commit(s => { if (val === '1') { s.afocal = true; if (s.ap.type === 'FNO') { s.ap.type = 'EPD'; s.ap.v = P && isFinite(P.epd) ? +P.epd.toFixed(3) : s.ap.v; } } else delete s.afocal; }); break;
+    case 'pf': { const v = num(); if (v == null) return; if (!v) return toast('Focal length cannot be 0'); commit(s => { s.surfaces[i].pf = v; }); break; }
     case 'notes': commit(s => { s.notes = val; }, true); break;
     case 'cm': commit(s => {
       const m = s.mats[i], f = p[2];
@@ -473,6 +494,11 @@ $('ebody').addEventListener('click', e => {
     case 'cup': if (i > 0) commit(s => { const c = s.opt.cons; [c[i - 1], c[i]] = [c[i], c[i - 1]]; }); break;
     case 'ctgt': commit(s => { const ctx = {}; s.opt.cons.forEach(c => { if ((O.OPS[c.t] || {}).m !== '=') return; const v = opNow(c, ctx); if (isFinite(v)) c.v = +v.toPrecision(6); }); }); break;
     case 'oglob': startOpt('global'); break;
+    case 'plon': {
+      if (sel <= 0 || sel >= N - 1) return;
+      commit(s => { const S = s.surfaces[sel]; S.pf = 100; S.r = 0; S.k = 0; ['a', 'va', 'vr', 'vk', 'dif', 'vd'].forEach(k => delete S[k]); }); break;
+    }
+    case 'ploff': commit(s => { delete s.surfaces[sel].pf; }); break;
     case 'difon': {
       if (sel <= 0 || sel >= N - 1) return;
       const sd = SD && SD[sel] ? +SD[sel].toPrecision(3) : 10;
@@ -502,6 +528,7 @@ function startOpt(mode) {
   if (M.err.length) return toast(M.err[0]);
   let work = O.clone(sys), vars, opts;
   const N = work.surfaces.length;
+  if (mode === 'focus' && M.afocal) return toast('Afocal mode: mark the eyepiece spacing with V and press Optimize to collimate');
   if (mode === 'focus') {
     const mcS = work.mc ? work.mc.surfs : [];
     if (work.surfaces[N - 2].ts === 'f') work.surfaces[N - 2].ts = '';
@@ -578,8 +605,8 @@ function optFinish() {
   undo.push(r.before); redo.length = 0;
   sys = O.normalize(O.clone(r.mode === 'global' ? r.bestSys : r.op.sys)); if (sys.mc) sys.mc.active = keepAct;
   persist(); recompute(); renderEdit();
-  if (r.mode === 'global') return toast('Global search: ' + r.trials + ' trials, ' + (r.found || 0) + ' improvements · merit ' + (Math.sqrt(r.f0 / Math.max(1, r.op.r.length))).toExponential(2) + ' → ' + r.bestMerit.toExponential(2) + ' · RMS ' + um(r.rms0) + ' → ' + um(r.bestRms) + ' µm');
-  toast((r.mode === 'focus' ? 'Focus adjusted' : 'Optimization finished') + ': RMS ' + um(r.rms0) + ' → ' + um(r.op.rms) + ' µm (' + r.op.iter + ' iterations)');
+  if (r.mode === 'global') return toast('Global search: ' + r.trials + ' trials, ' + (r.found || 0) + ' improvements · merit ' + (Math.sqrt(r.f0 / Math.max(1, r.op.r.length))).toExponential(2) + ' → ' + r.bestMerit.toExponential(2) + ' · RMS ' + um(r.rms0) + ' → ' + um(r.bestRms) + ' ' + uS());
+  toast((r.mode === 'focus' ? 'Focus adjusted' : 'Optimization finished') + ': RMS ' + um(r.rms0) + ' → ' + um(r.op.rms) + ' ' + uS() + ' (' + r.op.iter + ' iterations)');
 }
 
 /* ====================== ANALYSES ====================== */
@@ -704,6 +731,13 @@ function drawLayout() {
     const H = SD[i] || 0, pts = prof(i, H, H);
     g.strokeStyle = C.red; g.lineWidth = 2; g.setLineDash([2, 3]); g.beginPath(); pts.forEach((p, k) => k ? g.lineTo(X(p[0]) + 2, Y(p[1])) : g.moveTo(X(p[0]) + 2, Y(p[1]))); g.stroke(); g.setLineDash([]);
   }
+  // ideal lenses: a line with arrow heads (outward = positive, inward = negative)
+  for (let i = 1; i < N - 1; i++) if (M.s[i].pf) {
+    const H = SD[i] || 1, z = X(M.z[i]), e = 7, d = M.s[i].pf > 0 ? 1 : -1;
+    g.strokeStyle = C.ink; g.lineWidth = 1.6; g.beginPath(); g.moveTo(z, Y(H)); g.lineTo(z, Y(-H));
+    [[Y(H), -1], [Y(-H), 1]].forEach(([yy, s]) => { g.moveTo(z - e, yy - s * d * e); g.lineTo(z, yy); g.lineTo(z + e, yy - s * d * e); });
+    g.stroke();
+  }
   // stop
   { const i = M.stop, z = M.z[i] + (O.sagAt(M.s[i], M.Rs) || 0), r = M.Rs, e = Math.min(Math.max(r * 0.12, 8 / view.s), 22 / view.s);
     g.strokeStyle = C.ink; g.lineWidth = 2.5; g.beginPath(); g.moveTo(X(z), Y(r)); g.lineTo(X(z), Y(r + e)); g.moveTo(X(z), Y(-r)); g.lineTo(X(z), Y(-r - e)); g.stroke(); }
@@ -755,16 +789,16 @@ function bindPanZoom(c) {
 
 /* ---- Spot ---- */
 function anaSpot(bar, body) {
-  bar.innerHTML = `<label>Rings <input type="number" min="2" max="16" enterkeyhint="done" data-u="rings" value="${ui.rings}"></label><label>Scale (µm, 0=auto) <input type="number" min="0" enterkeyhint="done" data-u="spotScale" value="${ui.spotScale}"></label>`;
+  bar.innerHTML = `<label>Rings <input type="number" min="2" max="16" enterkeyhint="done" data-u="rings" value="${ui.rings}"></label><label>Scale (${uS()}, 0=auto) <input type="number" min="0" enterkeyhint="done" data-u="spotScale" value="${ui.spotScale}"></label>`;
   const rings = Math.max(2, Math.min(16, ui.rings | 0 || 6));
   const sp = M.fields.map((f, i) => O.spot(M, i, rings));
   const airy = 1.22 * M.waves[M.prim] * 1e-3 * (isFinite(P.wfno) ? P.wfno : 1);
   let sc = ui.spotScale > 0 ? ui.spotScale * 1e-3 : Math.max(airy * 1.2, ...sp.map(s => (s.geo || 0) + Math.hypot(s.cx || 0, s.cy || 0))) * 1.08;
   const k = 1000, scu = sc * k;
-  body.innerHTML = legendWaves() + `<div class="grid">${sp.map((s, i) => `<div class="card"><h4>${fieldLabel(M.fields[i].v)}<span>RMS ${um(s.rms)} · GEO ${um(s.geo)} µm</span></h4><canvas id="sp${i}"></canvas><div class="small mute">Chief ray y = ${s.chief ? fx(s.chief[1], 4) : '—'} mm${s.vig ? ` · vignetted ${Math.round(100 * s.vig / s.n)}%` : ''}</div></div>`).join('')}</div>
-    <p class="small mute" style="padding:0 12px">Box ±${um(sc)} µm, relative to the primary chief ray. Circle: Airy disk (radius ${um(airy)} µm, primary λ, working F/#).</p>`;
+  body.innerHTML = legendWaves() + `<div class="grid">${sp.map((s, i) => `<div class="card"><h4>${fieldLabel(M.fields[i].v)}<span>RMS ${um(s.rms)} · GEO ${um(s.geo)} ${uS()}</span></h4><canvas id="sp${i}"></canvas><div class="small mute">${AF() ? 'Chief ray angle' : 'Chief ray y'} = ${s.chief ? fx(s.chief[1], 4) : '—'} ${uL()}${s.vig ? ` · vignetted ${Math.round(100 * s.vig / s.n)}%` : ''}</div></div>`).join('')}</div>
+    <p class="small mute" style="padding:0 12px">Box ±${um(sc)} ${uS()}, relative to the primary chief ray. Circle: Airy disk (radius ${um(airy)} ${uS()}, primary λ, ${AF() ? '1.22 λ / exit beam diameter' : 'working F/#'}).${AF() ? ' Afocal: angles of the output rays (tan), relative to the chief ray.' : ''}</p>`;
   sp.forEach((s, i) => {
-    plot($('sp' + i), { x: [-scu, scu], y: [-scu, scu], L: 44, xl: 'µm', pts: s.waves.map((arr, w) => ({ c: wcol(w), p: arr.map(q => [q[0] * k, q[1] * k]), r: 1.8 })), circ: [{ x: s.cx * k, y: s.cy * k, r: airy * k, c: C.ink }] });
+    plot($('sp' + i), { x: [-scu, scu], y: [-scu, scu], L: 44, xl: uS(), pts: s.waves.map((arr, w) => ({ c: wcol(w), p: arr.map(q => [q[0] * k, q[1] * k]), r: 1.8 })), circ: [{ x: s.cx * k, y: s.cy * k, r: airy * k, c: C.ink }] });
   });
 }
 /* ---- Ray fan ---- */
@@ -773,10 +807,10 @@ function fanCards(kind, data, scale, unit, conv) {
   return { mx, html: data.map((d, i) => `<div class="card wide"><h4>${fieldLabel(M.fields[i].v)}<span>left: tangential · right: sagittal</span></h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><canvas id="${kind}t${i}" style="aspect-ratio:1/1"></canvas><canvas id="${kind}s${i}" style="aspect-ratio:1/1"></canvas></div></div>`).join('') };
 }
 function anaFan(bar, body) {
-  bar.innerHTML = `<label>Scale (µm, 0=auto) <input type="number" min="0" enterkeyhint="done" data-u="fanScale" value="${ui.fanScale}"></label>`;
+  bar.innerHTML = `<label>Scale (${uS()}, 0=auto) <input type="number" min="0" enterkeyhint="done" data-u="fanScale" value="${ui.fanScale}"></label>`;
   const data = M.fields.map((f, i) => O.rayFan(M, i, 41));
   const { mx, html } = fanCards('rf', data, ui.fanScale, 'µm', 1000);
-  body.innerHTML = legendWaves() + `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${html}</div><p class="small mute" style="padding:0 12px">Vertical axis: transverse ray error at the image (µm), relative to the primary chief ray. Horizontal axis: normalized pupil coordinate.</p>`;
+  body.innerHTML = legendWaves() + `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${html}</div><p class="small mute" style="padding:0 12px">Vertical axis: ${AF() ? 'angular ray error of the output beam (µrad)' : 'transverse ray error at the image (µm)'}, relative to the primary chief ray. Horizontal axis: normalized pupil coordinate.</p>`;
   data.forEach((d, i) => {
     plot($('rft' + i), { x: [-1, 1], y: [-mx, mx], L: 46, xl: 'Py', series: d.T.map((arr, w) => ({ x: d.p, y: arr.map(v => v == null ? null : v * 1000), c: wcol(w) })) });
     plot($('rfs' + i), { x: [-1, 1], y: [-mx, mx], L: 46, xl: 'Px', series: d.S.map((arr, w) => ({ x: d.p, y: arr.map(v => v == null ? null : v * 1000), c: wcol(w) })) });
@@ -788,7 +822,7 @@ function anaOpd(bar, body) {
   const ws = M.fields.map((f, i) => O.wavefrontStats(M, i, 20));
   const mx = ui.opdScale > 0 ? ui.opdScale : absMax(data.flatMap(d => [...d.T, ...d.S])) * 1.1;
   body.innerHTML = legendWaves() + `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${data.map((d, i) => `<div class="card wide"><h4>${fieldLabel(M.fields[i].v)}<span>${ws[i] ? `RMS ${ws[i].rms.toFixed(3)} λ · P-V ${ws[i].pv.toFixed(2)} λ · Strehl ≈ ${ws[i].strehl.toFixed(2)}` : ''}</span></h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><canvas id="opt${i}" style="aspect-ratio:1/1"></canvas><canvas id="ops${i}" style="aspect-ratio:1/1"></canvas></div></div>`).join('')}</div>
-   <p class="small mute" style="padding:0 12px">Optical path difference (waves), relative to the chief-ray reference sphere. RMS / P-V / Strehl are for the primary wavelength (Strehl by the Maréchal approximation).</p>`;
+   <p class="small mute" style="padding:0 12px">Optical path difference (waves), relative to the ${AF() ? 'plane wave along the chief ray (afocal)' : 'chief-ray reference sphere'}. RMS / P-V / Strehl are for the primary wavelength (Strehl by the Maréchal approximation).</p>`;
   data.forEach((d, i) => {
     plot($('opt' + i), { x: [-1, 1], y: [-mx, mx], L: 46, xl: 'Py', series: d.T.map((arr, w) => ({ x: d.p, y: arr, c: wcol(w) })) });
     plot($('ops' + i), { x: [-1, 1], y: [-mx, mx], L: 46, xl: 'Px', series: d.S.map((arr, w) => ({ x: d.p, y: arr, c: wcol(w) })) });
@@ -796,7 +830,7 @@ function anaOpd(bar, body) {
 }
 /* ---- MTF ---- */
 function anaMtf(bar, body) {
-  bar.innerHTML = `<label>Max frequency (lp/mm, 0=auto) <input type="number" min="0" enterkeyhint="done" data-u="mtfMax" value="${ui.mtfMax}"></label><label>Sampling <select data-u="mtfGrid"><option value="32"${ui.mtfGrid != 64 ? ' selected' : ''}>32×32</option><option value="64"${ui.mtfGrid == 64 ? ' selected' : ''}>64×64</option></select></label>`;
+  bar.innerHTML = `<label>Max frequency (${uF()}, 0=auto) <input type="number" min="0" enterkeyhint="done" data-u="mtfMax" value="${ui.mtfMax}"></label><label>Sampling <select data-u="mtfGrid"><option value="32"${ui.mtfGrid != 64 ? ' selected' : ''}>32×32</option><option value="64"${ui.mtfGrid == 64 ? ' selected' : ''}>64×64</option></select></label>`;
   const grid = ui.mtfGrid == 64 ? 64 : 32;
   const res = M.fields.map((f, i) => O.mtf(M, i, { grid, maxF: ui.mtfMax }));
   let fmax = ui.mtfMax;
@@ -814,28 +848,29 @@ function anaMtf(bar, body) {
   const warn = dW > 0.5 ? `<div class="box" style="margin:10px 12px 0;border-color:var(--red)"><b>Undersampled:</b> neighbouring pupil points differ by up to ${dW.toFixed(1)} waves of OPD${grid === 32 ? ' — switch sampling to 64×64' : ''}. When aberrations are far above the diffraction limit, the MTF is really set geometrically, as in the spot diagram; ignore the ripples at high frequencies.</div>` : '';
   body.innerHTML = `<div class="legend">${M.fields.map((f, i) => `<span><i style="background:${fcol(i)}"></i>${fieldLabel(f.v)}</span>`).join('')}<span><i style="background:${C.ink}"></i>Diffraction limit</span><span>solid: T · dashed: S</span></div>${warn}
     <div style="padding:10px"><canvas id="mtfc" style="aspect-ratio:16/10;max-height:70vh"></canvas></div>
-    <table class="t" style="margin:0 12px 12px;width:auto"><thead><tr><th>Field</th><th class="r">Frequency</th><th class="r">MTF T</th><th class="r">MTF S</th></tr></thead><tbody>${at.map((a, i) => `<tr><td>${fieldLabel(M.fields[i].v)}</td><td class="r">${fx(a[0], 1)} lp/mm</td><td class="r">${fx(a[1], 3)}</td><td class="r">${fx(a[2], 3)}</td></tr>`).join('')}</tbody></table>
-    <p class="small mute" style="padding:0 12px">FFT-based polychromatic (wavelength-weighted) MTF. Cutoff frequency ${fx(Math.max(...res.map(r => r.cutoff || 0)), 0)} lp/mm. For off-axis fields the pupil scaling is taken from real rays.</p>`;
+    <table class="t" style="margin:0 12px 12px;width:auto"><thead><tr><th>Field</th><th class="r">Frequency</th><th class="r">MTF T</th><th class="r">MTF S</th></tr></thead><tbody>${at.map((a, i) => `<tr><td>${fieldLabel(M.fields[i].v)}</td><td class="r">${fx(a[0], AF() ? 2 : 1)} ${uF()}</td><td class="r">${fx(a[1], 3)}</td><td class="r">${fx(a[2], 3)}</td></tr>`).join('')}</tbody></table>
+    <p class="small mute" style="padding:0 12px">FFT-based polychromatic (wavelength-weighted) MTF. Cutoff frequency ${fx(Math.max(...res.map(r => r.cutoff || 0)), AF() ? 2 : 0)} ${uF()}.${AF() ? ' Afocal: angular frequency of the output beam.' : ''} For off-axis fields the pupil scaling is taken from real rays.</p>`;
   const series = [];
   res.forEach((r, i) => { series.push({ x: r.nu, y: r.T, c: fcol(i) }); series.push({ x: r.nu, y: r.S, c: fcol(i), d: [6, 4] }); });
   series.push({ x: res[0].nu, y: res[0].DL, c: C.ink, w: 1.2, d: [2, 3] });
-  plot($('mtfc'), { x: [0, fmax], y: [0, 1], xl: 'Spatial frequency (lp/mm)', yl: 'Modulation', series, ny: 5 });
+  plot($('mtfc'), { x: [0, fmax], y: [0, 1], xl: AF() ? 'Angular frequency (cycles/mrad)' : 'Spatial frequency (lp/mm)', yl: 'Modulation', series, ny: 5 });
 }
 /* ---- Field curvature / distortion ---- */
 function anaField(bar, body) {
   bar.innerHTML = '';
   const fc = O.fieldCurves(M, 25), fm = O.maxField(M) || 1;
+  if (M.afocal) [fc.T, fc.S].forEach(A => A.forEach(a => a.forEach((v, j) => { if (v != null) a[j] = 1e3 * (1 / (M.FA + v) - 1 / M.FA); })));   // focus shift of the virtual lens → vergence at the image surface (diopters)
   const mxT = absMax([...fc.T, ...fc.S]) * 1.15, mxD = Math.max(absMax([fc.dist]) * 1.15, 0.01), mxL = absMax([fc.lat.map(v => v == null ? null : v * 1000)]) * 1.15;
   const lab = M.ftype === 'height' ? 'Object height (mm)' : 'Field angle (°)';
   body.innerHTML = legendWaves() + `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">
     <div class="card"><h4>Field curvature<span>solid: T · dashed: S</span></h4><canvas id="fcc"></canvas></div>
     <div class="card"><h4>Distortion<span>max ${fx(fc.dist[fc.dist.length - 1], 3)}%</span></h4><canvas id="fcd"></canvas></div>
     <div class="card"><h4>Lateral color<span>λmin − λmax</span></h4><canvas id="fcl"></canvas></div></div>
-    <p class="small mute" style="padding:0 12px">Field curvature: axial position (mm) of the tangential (T) and sagittal (S) foci relative to the image surface. Distortion relative to the paraxial chief-ray height (f·tanθ). Lateral color in µm.</p>`;
+    <p class="small mute" style="padding:0 12px">${AF() ? 'Afocal: field curvature as the vergence (diopters, + = converging) of the tangential (T) and sagittal (S) output beams; distortion of the output angle relative to the paraxial angular magnification (tan θ′ vs M·tan θ); lateral color in µrad.' : 'Field curvature: axial position (mm) of the tangential (T) and sagittal (S) foci relative to the image surface. Distortion relative to the paraxial chief-ray height (f·tanθ). Lateral color in µm.'}</p>`;
   const ser = []; fc.T.forEach((a, w) => { ser.push({ x: a, y: fc.f, c: wcol(w) }); ser.push({ x: fc.S[w], y: fc.f, c: wcol(w), d: [6, 4] }); });
-  plot($('fcc'), { x: [-mxT, mxT], y: [0, fm], xl: 'Focus shift (mm)', yl: lab, series: ser, L: 46 });
+  plot($('fcc'), { x: [-mxT, mxT], y: [0, fm], xl: AF() ? 'Vergence (D)' : 'Focus shift (mm)', yl: lab, series: ser, L: 46 });
   plot($('fcd'), { x: [-mxD, mxD], y: [0, fm], xl: 'Distortion (%)', yl: lab, series: [{ x: fc.dist, y: fc.f, c: C.blue }], L: 46 });
-  plot($('fcl'), { x: [-mxL, mxL], y: [0, fm], xl: 'Lateral color (µm)', yl: lab, series: [{ x: fc.lat.map(v => v == null ? null : v * 1000), y: fc.f, c: C.red }], L: 46 });
+  plot($('fcl'), { x: [-mxL, mxL], y: [0, fm], xl: 'Lateral color (' + uS() + ')', yl: lab, series: [{ x: fc.lat.map(v => v == null ? null : v * 1000), y: fc.f, c: C.red }], L: 46 });
 }
 /* ---- Seidel ---- */
 const SKEYS = [['SI', 'Spherical'], ['SII', 'Coma'], ['SIII', 'Astigmatism'], ['SIV', 'Petzval'], ['SV', 'Distortion'], ['CI', 'Axial color'], ['CII', 'Lateral color']];
@@ -872,14 +907,18 @@ function anaData(bar, body) {
     ['Paraxial image distance', fx(P.bfl, 4) + ' mm'], ['Entrance pupil diameter', fx(P.epd, 4) + ' mm'], ['Entrance pupil position (from surface 1)', fx(P.zEP, 3) + ' mm'],
     ['Exit pupil diameter', fx(P.xpd, 3) + ' mm'], ['Exit pupil position (from image)', fx(P.xpz, 3) + ' mm'], ['Stop semi-diameter', fx(P.stopR, 4) + ' mm'],
     ['Total track (surface 1 → image)', fx(P.ttl, 3) + ' mm'], ['Paraxial image height', fx(P.imgH, 4) + ' mm'], ['Lagrange invariant', fx(P.H, 5)], ['Airy radius (primary)', um(airy) + ' µm']];
-  if (!M.objInf) kv.push(['Paraxial magnification', fx(P.mag, 5)]);
+  if (!M.objInf && !M.afocal) kv.push(['Paraxial magnification', fx(P.mag, 5)]);
+  if (M.afocal) kv.splice(0, kv.length, ...[M.objInf ? ['Angular magnification', fx(P.amag, 5) + '×'] : ['Effective focal length (EFL)', fx(P.efl, 4) + ' mm'],
+    ['Entrance pupil diameter', fx(P.epd, 4) + ' mm'], ['Entrance pupil position (from surface 1)', fx(P.zEP, 3) + ' mm'],
+    ['Exit pupil diameter', fx(P.xpd, 3) + ' mm'], ['Eye relief (exit pupil from last surface)', fx(P.eyeRel, 3) + ' mm'], ['Output half-angle (max field, paraxial)', fx(P.outAng, 4) + '°'],
+    ['Stop semi-diameter', fx(P.stopR, 4) + ' mm'], ['Total track (surface 1 → last surface)', fx(P.ttl - M.s[M.N - 2].t, 3) + ' mm'], ['Lagrange invariant', fx(P.H, 5)], ['Diffraction-limited Airy radius', um(airy) + ' µrad']]);
   const pres = M.s.map((s, i) => { const gi = O.glassInfo(s.mat); const et = i > 0 && i < M.N - 1 ? O.edgeThick(M, SD, i) : NaN;
-    return `<tr><td>${i === 0 ? 'OBJ' : i === M.N - 1 ? 'IMA' : i === M.stop ? 'STO' : i}</td><td class="r">${s.c ? fmt(1 / s.c, 6) : 'inf'}</td><td class="r">${i < M.N - 1 ? (isFinite(s.t) ? fmt(s.t, 6) : 'inf') : ''}</td><td>${esc(s.mirror ? 'MIRROR' : s.mat.name)}</td><td class="r">${gi ? gi.nd.toFixed(5) : ''}</td><td class="r">${gi ? gi.vd.toFixed(2) : ''}</td><td class="r">${i > 0 ? fx(SD[i], 3) : ''}</td><td class="r">${s.k ? fmt(s.k, 5) : ''}</td><td class="r">${isFinite(et) && !M.s[i].mat.air ? fx(et, 3) : ''}</td></tr>`; }).join('');
+    return `<tr><td>${i === 0 ? 'OBJ' : i === M.N - 1 ? 'IMA' : i === M.stop ? 'STO' : i}</td><td class="r">${s.pf ? 'ideal f ' + fmt(s.pf, 6) : s.c ? fmt(1 / s.c, 6) : 'inf'}</td><td class="r">${i < M.N - 1 ? (isFinite(s.t) ? fmt(s.t, 6) : 'inf') : ''}</td><td>${esc(s.mirror ? 'MIRROR' : s.mat.name)}</td><td class="r">${gi ? gi.nd.toFixed(5) : ''}</td><td class="r">${gi ? gi.vd.toFixed(2) : ''}</td><td class="r">${i > 0 ? fx(SD[i], 3) : ''}</td><td class="r">${s.k ? fmt(s.k, 5) : ''}</td><td class="r">${isFinite(et) && !M.s[i].mat.air ? fx(et, 3) : ''}</td></tr>`; }).join('');
   body.innerHTML = `<div style="padding:12px">
     <h3 style="margin-top:0">Paraxial data</h3>
     <table class="t"><tbody>${kv.map(r => `<tr><td>${r[0]}</td><td class="r">${r[1]}</td></tr>`).join('')}</tbody></table>
     <h3>Image quality by field</h3>
-    <div class="tw"><table class="t"><thead><tr><th>Field</th><th class="r">Chief ray y (mm)</th><th class="r">RMS spot (µm)</th><th class="r">GEO (µm)</th><th class="r">Wavefront RMS (λ)</th><th class="r">Strehl</th></tr></thead><tbody>
+    <div class="tw"><table class="t"><thead><tr><th>Field</th><th class="r">${AF() ? 'Chief ray angle (mrad)' : 'Chief ray y (mm)'}</th><th class="r">RMS spot (${uS()})</th><th class="r">GEO (${uS()})</th><th class="r">Wavefront RMS (λ)</th><th class="r">Strehl</th></tr></thead><tbody>
     ${sp.map((s, i) => `<tr><td>${fieldLabel(M.fields[i].v)}</td><td class="r">${s.chief ? fx(s.chief[1], 4) : '—'}</td><td class="r">${um(s.rms)}</td><td class="r">${um(s.geo)}</td><td class="r">${ws[i] ? ws[i].rms.toFixed(4) : '—'}</td><td class="r">${ws[i] ? ws[i].strehl.toFixed(3) : '—'}</td></tr>`).join('')}</tbody></table></div>
     <h3>Prescription</h3>
     <div class="tw"><table class="t"><thead><tr><th>Surface</th><th class="r">Radius</th><th class="r">Thickness</th><th>Material</th><th class="r">nd</th><th class="r">vd</th><th class="r">Semi-dia</th><th class="r">Conic</th><th class="r">Edge th.</th></tr></thead><tbody>${pres}</tbody></table></div>
@@ -965,6 +1004,7 @@ function showExport(kind) {
   let text, name, mime, note = '';
   if (kind === 'zmx') {
     text = O.zmxExport(sys); name = safeName() + '.zmx'; mime = 'text/plain';
+    if (sys.afocal) setTimeout(() => toast('Afocal mode is not stored in the ZMX file: in OpticStudio turn on System Explorer → Aperture → Afocal Image Space'), 400);
     note = 'Writes standard, even-asphere and Binary 2 diffractive surfaces, catalog glasses (or an nd/vd model glass), fields, wavelengths and aperture. ' + (O.cfgCount(sys) > 1 ? '<b>Only the active configuration</b> is written (multi-configuration is not exported). ' : '') + 'After opening in OpticStudio, check the glasses and semi-diameters.';
   } else { text = JSON.stringify(sys, null, 1); name = safeName() + '.json'; mime = 'application/json'; note = 'This file holds the whole design (configurations, constraints and variables included); open it on another device with Import.'; }
   modal(kind === 'zmx' ? 'Export as Zemax .zmx' : 'Export as .json', `<p class="small mute">${note}</p>
@@ -1074,7 +1114,8 @@ function metricsOf(s) {
   try { m = O.build(s); if (m.err.length) return { errors: m.err.slice(0, 5) }; p = O.paraxial(m); } catch (e) { return { errors: [String(e.message || e)] }; }
   const r = (v, d) => isFinite(v) ? +(+v).toFixed(d) : null;
   const out = { efl: r(p.efl, 4), fno: r(p.fno, 3), workingFno: r(p.wfno, 3), bfl: r(p.bfl, 4), totalTrack: r(p.ttl, 3), imageHeight: r(p.imgH, 4), epd: r(p.epd, 4) };
-  if (!m.objInf) out.magnification = r(p.mag, 5);
+  if (!m.objInf && !m.afocal) out.magnification = r(p.mag, 5);
+  if (m.afocal) { ['efl', 'fno', 'workingFno', 'bfl', 'imageHeight'].forEach(k => delete out[k]); Object.assign(out, { afocal: true, angularMagnification: r(p.amag, 5), exitPupilDiameter: r(p.xpd, 4), eyeRelief: r(p.eyeRel, 3), outputHalfAngleDeg: r(p.outAng, 4), note: 'spot values below are µrad, not µm' }); if (!m.objInf) out.efl = r(p.efl, 4); }
   out.fields = m.fields.map((f, i) => {
     const o = { field: fmt(f.v, 5) + (m.ftype === 'height' ? ' mm' : ' deg') };
     try { const sp = O.spot(m, i, 6); o.rmsSpot_um = r(sp.rms * 1000, 2); o.geoSpot_um = r(sp.geo * 1000, 2); if (sp.vig) o.vignettedPct = Math.round(100 * sp.vig / sp.n); } catch (e) { o.error = 'trace failed'; }
@@ -1101,7 +1142,7 @@ function designText(s) {
   const S = s.surfaces, N = S.length;
   const lines = S.map((x, i) => {
     const lab = i === 0 ? 'OBJ' : i === N - 1 ? 'IMA' : (x.stop ? 'STO ' : '') + i;
-    const parts = [lab, 'r=' + (x.r ? fmt(x.r) : 'flat')];
+    const parts = [lab, x.pf ? 'IDEAL LENS f=' + fmt(x.pf) : 'r=' + (x.r ? fmt(x.r) : 'flat')];
     if (i < N - 1) parts.push('t=' + (i === 0 && x.t >= 1e9 ? 'inf' : fmt(x.t)) + (x.ts === 'f' ? '(focus solve)' : ''), 'mat=' + (x.mat || 'air'));
     if (x.k) parts.push('k=' + fmt(x.k)); if (x.a && x.a.some(v => v)) parts.push('a=[' + x.a.map(v => fmt(v, 6)).join(',') + ']');
     if (x.dif) parts.push('DOE(m=' + x.dif.m + ',R=' + x.dif.R + ',A=[' + x.dif.p.map(v => fmt(v, 7)).join(',') + '])');
@@ -1109,7 +1150,7 @@ function designText(s) {
     return '  [' + i + '] ' + parts.join(' ');
   });
   return 'Name: ' + (s.name || '') + '\nAperture: ' + s.ap.type + ' ' + s.ap.v + '\nFields (' + s.fields.type + '): ' + s.fields.list.map(f => f.v).join(', ') +
-    '\nWavelengths um: ' + s.waves.map((w, i) => w.l + (i === s.prim ? '*' : '')).join(', ') + '\nRay aiming: ' + (s.rayAim ? 'real' : 'paraxial') +
+    '\nWavelengths um: ' + s.waves.map((w, i) => w.l + (i === s.prim ? '*' : '')).join(', ') + '\nRay aiming: ' + (s.rayAim ? 'real' : 'paraxial') + (s.afocal ? '\nImage space: AFOCAL (spot/fan in µrad, MTF in cycles/mrad, OPD vs plane wave)' : '') +
     (s.mc ? '\nMulti-config: varying thickness of surfaces ' + s.mc.surfs.join(',') + ' — ' + s.mc.cfgs.map(c => c.name + ' [' + c.t.map(v => fmt(v)).join(', ') + ']').join('; ') + ' (active: ' + ((s.mc.active || 0) + 1) + ')' : '') +
     (s.notes ? '\nDesigner notes: ' + s.notes.slice(0, 400) : '') +
     '\nSurfaces (index, radius, thickness to next, material after surface):\n' + lines.join('\n') + meritText(s);
@@ -1127,6 +1168,7 @@ function applyChanges(base, ch) {
       if (Array.isArray(x.a)) o.a = x.a.map(Number).filter(isFinite);
       if (x.stop) o.stop = true; if (x.ts === 'f') o.ts = 'f'; if (x.note) o.note = String(x.note);
       if (x.dif && +x.dif.R > 0 && Array.isArray(x.dif.p)) o.dif = { m: x.dif.m == null ? 1 : +x.dif.m, R: +x.dif.R, p: x.dif.p.map(Number).filter(isFinite) };
+      if (+x.pf) o.pf = +x.pf;
       return o;
     });
     if (!s.surfaces.some(x => x.stop)) s.surfaces[1].stop = true;
@@ -1144,8 +1186,10 @@ function applyChanges(base, ch) {
     if (e.stop) s.surfaces.forEach((y, j) => y.stop = j === i);
     if (e.dif === null || e.dif === false) delete x.dif;
     else if (e.dif && typeof e.dif === 'object') { const d = x.dif || { m: 1, R: 10, p: [] }; if (e.dif.m != null) d.m = +e.dif.m; if (+e.dif.R > 0) d.R = +e.dif.R; if (Array.isArray(e.dif.p)) d.p = e.dif.p.map(Number).filter(isFinite); x.dif = d; }
+    if (e.pf === null || e.pf === 0 || e.pf === false) delete x.pf; else if (+e.pf) { x.pf = +e.pf; x.r = 0; }
     if (e.focusSolve != null) { if (e.focusSolve) x.ts = 'f'; else delete x.ts; }
   });
+  if (ch.afocal != null) { if (ch.afocal) s.afocal = true; else delete s.afocal; }
   if (ch.ap && ch.ap.type && +ch.ap.v > 0) s.ap = { type: String(ch.ap.type), v: +ch.ap.v };
   if (ch.fields && Array.isArray(ch.fields.list)) s.fields = { type: ch.fields.type === 'height' ? 'height' : 'angle', list: ch.fields.list.slice(0, 8).map(f => ({ v: +f.v || 0, w: f.w == null ? 1 : +f.w })) };
   if (Array.isArray(ch.waves) && ch.waves.length) { s.waves = ch.waves.slice(0, 12).map(w => ({ l: +w.l, w: w.w == null ? 1 : +w.w })); s.prim = Math.min(s.waves.length - 1, Math.max(0, +ch.prim || 0)); }
@@ -1160,11 +1204,13 @@ const CHANGE_SCHEMA = {
       mat: { type: 'string', description: 'Material after the surface: catalog name, nd/vd like "1.62/36.4", "MIRROR" or "" for air' }, k: { type: 'number' },
       a: { type: 'array', items: { type: 'number' }, description: 'Even asphere A4, A6, A8...' }, sd: { type: 'number', description: 'Fixed semi-diameter, 0 = auto' },
       dif: { type: 'object', description: 'Diffractive Binary 2 phase {m: order, R: norm radius mm, p: [A1, A2, ...] radians}; null removes it' },
+      pf: { type: 'number', description: 'Make the surface an ideal (paraxial, aberration-free) lens of this focal length in mm; 0 or null makes it a normal surface again' },
       stop: { type: 'boolean' }, focusSolve: { type: 'boolean', description: 'Paraxial focus solve on this thickness' } }, required: ['s'] } },
     surfaces: { type: 'array', description: 'Instead of edits: the complete new surface list from OBJ to IMA (use to add or remove elements). Items {r,t,mat,k,a,sd,stop,ts}; OBJ t "inf" or 1e10 for infinity; set ts:"f" on the last gap for focus.', items: { type: 'object' } },
     ap: { type: 'object', description: '{type: EPD|FNO|NA|STOP, v}' },
     fields: { type: 'object', description: '{type: angle|height, list:[{v,w}]}' },
-    waves: { type: 'array', items: { type: 'object' }, description: '[{l (µm), w}]' }, prim: { type: 'integer' }
+    waves: { type: 'array', items: { type: 'object' }, description: '[{l (µm), w}]' }, prim: { type: 'integer' },
+    afocal: { type: 'boolean', description: 'Afocal image space (collimated output: telescopes, beam expanders, collimators)' }
   }
 };
 function aiRules() {
@@ -1175,6 +1221,7 @@ How to answer:
 - Ground every claim in the numbers. The latest user message carries the current design and its metrics. Explain which aberration limits the design and why (use the Seidel-style reasoning you know), then what to change.
 - Units: mm, wavelengths in µm, angles in degrees. Radii: positive = center of curvature to the right; 0 = flat. Thickness t is the gap after a surface; material is the medium after the surface ("" = air, "MIRROR" reflects). Surface indices are as listed; OBJ is 0, IMA is last.
 - Materials the app knows: Schott catalog names (N-BK7, N-SF5, F2, N-LAK9, N-SK16, N-SF11, N-FK51A, ...), GERMANIUM, SILICON, ZNSE, ZNS, ZNS_BROAD, F_SILICA, CAF2, BAF2, MGF2, SAPPHIRE, a model glass written as nd/vd (e.g. 1.62/36.4) or a constant index (e.g. 4.0). If unsure a catalog glass exists, use nd/vd.
+- An ideal lens (pf = focal length) is a flat, aberration-free, dispersion-free paraxial surface. In an AFOCAL design the output is collimated: spot and fan values are angles in µrad, MTF in cycles/mrad, and the key numbers are angular magnification, exit pupil diameter and eye relief.
 - Diffractive surfaces use the Zemax Binary 2 convention: phase = m·Σ A_i (r/R)^(2i) radians; negative A1 = positive power; power K = −λ·m·A1/(π R²) with λ in mm; Abbe number ≈ −3.45 in the visible, so a weak DOE corrects color of a refractive lens. Shown as DOE(m,R,A=[...]).
 - The app has its own damped least-squares optimizer (RMS spot merit, constraints EFL, TTL, BFL, WFNO, DIST, MAG, IMH, thickness limits). When useful, tell the user which variables (V buttons) and constraints to set rather than hand-tuning every number.
 ${aiTools ? `- Tools: use evaluate_changes to test an idea on a copy of the design before you recommend it; never claim an improvement you did not evaluate. When you have a change worth trying, call propose_changes once per alternative (at most 3). Proposals appear under your answer as buttons; the user applies them (Undo works). You cannot change the design yourself.` :

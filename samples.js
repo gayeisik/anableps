@@ -744,5 +744,100 @@ self.OD_SAMPLES = [
   },
   "mats": []
  }
+},
+{
+ "id": "expander",
+ "name": "Galilean beam expander 5× (afocal)",
+ "desc": "HeNe 632.8 nm, 3 mm in → 15 mm out. Afocal image space: spots in µrad, MTF in cycles/mrad. Plano-concave + plano-convex N-BK7 lens; a conic on the last surface makes it diffraction limited.",
+ "sys": {
+  "name": "Galilean beam expander 5×",
+  "afocal": true,
+  "ap": {
+   "type": "EPD",
+   "v": 3
+  },
+  "fields": {
+   "type": "angle",
+   "list": [
+    {
+     "v": 0,
+     "w": 1
+    },
+    {
+     "v": 0.07,
+     "w": 1
+    },
+    {
+     "v": 0.1,
+     "w": 1
+    }
+   ]
+  },
+  "waves": [
+   {
+    "l": 0.6328,
+    "w": 1
+   }
+  ],
+  "prim": 0,
+  "surfaces": [
+   {
+    "r": 0,
+    "t": 10000000000,
+    "k": 0,
+    "mat": ""
+   },
+   {
+    "r": -10.336426,
+    "t": 2,
+    "mat": "N-BK7",
+    "stop": true,
+    "vr": 1,
+    "k": 0
+   },
+   {
+    "r": 0,
+    "t": 74.985474,
+    "vt": 1,
+    "k": 0,
+    "mat": ""
+   },
+   {
+    "r": 0,
+    "t": 6,
+    "mat": "N-BK7",
+    "k": 0
+   },
+   {
+    "r": -51.68,
+    "t": 30,
+    "vk": 1,
+    "k": -0.46264509,
+    "mat": ""
+   },
+   {
+    "r": 0,
+    "t": 0,
+    "k": 0,
+    "mat": ""
+   }
+  ],
+  "opt": {
+   "cons": [
+    {
+     "t": "AMAG",
+     "v": 0.2,
+     "w": 10
+    }
+   ],
+   "bounds": {
+    "gct": 2,
+    "get": 1,
+    "act": 0.5,
+    "aet": 0
+   }
+  },
+  "mats": []
+ }
 }
 ];
