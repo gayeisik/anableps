@@ -114,6 +114,7 @@ function normalize(sys) {
   sys.surfaces.forEach(s => {
     s.r = +s.r || 0; s.t = s.t == null || s.t === '' ? 0 : +s.t; s.k = +s.k || 0; s.mat = s.mat || '';
     if (s.a) s.a = s.a.map(v => +v || 0);
+    if (s.dif) { const d = s.dif; d.m = d.m == null ? 1 : +d.m || 0; d.R = +d.R > 0 ? +d.R : 10; d.p = (d.p || []).map(v => +v || 0); }
   });
   if (!sys.surfaces.some(s => s.stop)) sys.surfaces[1].stop = true;
   sys.mats = sys.mats || [];
@@ -141,7 +142,7 @@ function build(sys, ci) {
     if (!mat) err.push((i === 0 ? 'Object' : 'Surface ' + i) + ': unknown material "' + o.mat + '"');
     const a = (o.a || []).map(v => +v || 0);
     s.push({ c, k: +o.k || 0, a, hasA: a.some(v => v !== 0), t, sd: +o.sd > 0 ? +o.sd : 0, sdFix: +o.sd > 0,
-      mirror: !!(mat && mat.mirror), stop: !!o.stop, mat: mat || AIR, ts: o.ts || '' });
+      mirror: !!(mat && mat.mirror), stop: !!o.stop, mat: mat || AIR, ts: o.ts || '', dif: mkDif(o.dif, waves) });
   }
   if (cfg && mc.surfs) mc.surfs.forEach((si, j) => { if (s[si] && cfg.t && cfg.t[j] != null && cfg.t[j] !== '') s[si].t = +cfg.t[j]; });
   // ortamlar (yüzeyden sonraki ortam, işaretli kırılma indisi)
@@ -175,6 +176,14 @@ function build(sys, ci) {
   }
   return M;
 }
+// Diffractive phase (Zemax Binary 2 convention): phi(r) = m * sum_i p_i (r/R)^(2i), radians.
+function mkDif(d, waves) {
+  if (!d || !(+d.R > 0) || !d.p || !d.p.some(v => +v)) return null;
+  const m = d.m == null ? 1 : +d.m, R = +d.R, p = d.p.map(v => +v || 0), R2 = R * R;
+  return { m, R, R2, p, lam: waves.map(l => l * 1e-3), dP: waves.map(l => l * 1e-3 * m * (p[0] || 0) / (Math.PI * R2)) };
+}
+function difPhase(d, rho) { const u = rho / d.R2; let s = 0, uu = u; for (let i = 0; i < d.p.length; i++) { s += d.p[i] * uu; uu *= u; } return d.m * s; }
+function difG(d, rho) { const u = rho / d.R2; let s = 0, uu = 1; for (let i = 0; i < d.p.length; i++) { s += (i + 1) * d.p[i] * uu; uu *= u; } return 2 * d.m * s / d.R2; }  // (dphi/dr)/r
 function positions(M) {
   const z = M.z; z.length = M.N;
   z[0] = M.objInf ? -Infinity : -M.s[0].t; z[1] = 0;
@@ -188,6 +197,7 @@ function pTrace(M, w, y, nu, i0, i1, rec) {
     const s = M.s[i], nb = M.n[i - 1][w], na = M.n[i][w];
     if (rec) rec.push({ i, y, nu });
     nu = nu - y * s.c * (na - nb);
+    if (s.dif) nu += y * s.dif.dP[w] * M.sgn[i];
     if (i < i1) y = y + s.t * nu / na;
   }
   return { y, nu };
@@ -319,7 +329,17 @@ function trace(M, w, x, y, z, L, Mm, Nn, opl, toSurf, rec) {
     const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1); nx *= inv; ny *= inv; nz *= inv;
     let cI = L * nx + Mm * ny + Nn * nz;
     if (cI < 0) { nx = -nx; ny = -ny; nz = -nz; cI = -cI; }
-    if (S.mirror) { L -= 2 * cI * nx; Mm -= 2 * cI * ny; Nn -= 2 * cI * nz; }
+    if (S.dif) {
+      const d = S.dif, lam = d.lam[w], G = lam / (2 * Math.PI) * difG(d, rho);
+      opl += lam / (2 * Math.PI) * difPhase(d, rho);
+      let gx = G * x, gy = G * y; const gn = gx * nx + gy * ny; gx -= gn * nx; gy -= gn * ny; const gz = -gn * nz;
+      const n1 = Math.abs(n[i - 1][w]), n2 = S.mirror ? n1 : Math.abs(n[i][w]);
+      const Tx = n1 * (L - cI * nx) + gx, Ty = n1 * (Mm - cI * ny) + gy, Tz = n1 * (Nn - cI * nz) + gz;
+      const q = n2 * n2 - (Tx * Tx + Ty * Ty + Tz * Tz); if (q < 0) return { ok: false, fail: i, why: 'tir' };
+      const sq = (S.mirror ? -1 : 1) * Math.sqrt(q);
+      L = (Tx + sq * nx) / n2; Mm = (Ty + sq * ny) / n2; Nn = (Tz + sq * nz) / n2;
+    }
+    else if (S.mirror) { L -= 2 * cI * nx; Mm -= 2 * cI * ny; Nn -= 2 * cI * nz; }
     else {
       const n1 = Math.abs(n[i - 1][w]), n2 = Math.abs(n[i][w]);
       if (n1 !== n2) {
@@ -643,6 +663,8 @@ function mtf(M, fi, opt) {
 }
 
 /* ---- Seidel ---- */
+// Diffractive surfaces use the Sweatt model: a thin lens of very high index with
+// index − 1 proportional to wavelength, sitting on the substrate surface.
 function seidel(M) {
   const w = M.prim, N = M.N;
   const m0 = marginalStart(M), c0 = chiefStart(M, maxField(M));
@@ -650,24 +672,43 @@ function seidel(M) {
   const n0 = M.n[0][w];
   const H = n0 * ((c0.nu / n0) * m0.y - (m0.nu / n0) * c0.y);
   let y = m0.y, nu = m0.nu, yb = c0.y, nub = c0.nu;
-  const rows = [];
-  for (let i = 1; i <= N - 2; i++) {
-    const s = M.s[i], n1 = M.n[i - 1][w], n2 = M.n[i][w], c = s.c;
+  // one refracting surface: indices n1→n2 (primary, signed), dispersions d1, d2 (λl − λh, signed), b4·Δn
+  function surf(c, n1, n2, d1, d2, b4dn) {
     const u = nu / n1, ub = nub / n1;
     const A = n1 * (u + y * c), Ab = n1 * (ub + yb * c);
     const nu2 = nu - y * c * (n2 - n1), nub2 = nub - yb * c * (n2 - n1);
     const u2 = nu2 / n2;
     const dUN = u2 / n2 - u / n1, dIN = 1 / n2 - 1 / n1;
-    let SI = -A * A * y * dUN, SII = -A * Ab * y * dUN, SIII = -Ab * Ab * y * dUN, SIV = -H * H * c * dIN;
-    let SV = Math.abs(A) > 1e-14 ? (Ab / A) * (SIII + SIV) : 0;
-    const b4 = s.k * c * c * c / 8 + (s.a[0] || 0), dn = n2 - n1;
-    if (b4) { const e = 8 * b4 * dn; SI += e * y ** 4; SII += e * y ** 3 * yb; SIII += e * y * y * yb * yb; SV += e * y * yb ** 3; }
-    const dnb = Math.abs(M.n[i - 1][wl]) - Math.abs(M.n[i - 1][wh]), dna = Math.abs(M.n[i][wl]) - Math.abs(M.n[i][wh]);
-    const dd = (M.sgn[i] * dna) / n2 - (M.sgn[i - 1] * dnb) / n1;
-    rows.push({ i, SI, SII, SIII, SIV, SV, CI: A * y * dd, CII: Ab * y * dd });
-    y = y + s.t * nu2 / n2; nu = nu2; yb = yb + s.t * nub2 / n2; nub = nub2;
+    const r = { SI: -A * A * y * dUN, SII: -A * Ab * y * dUN, SIII: -Ab * Ab * y * dUN, SIV: -H * H * c * dIN };
+    r.SV = Math.abs(A) > 1e-14 ? (Ab / A) * (r.SIII + r.SIV) : 0;
+    if (b4dn) { const e = 8 * b4dn; r.SI += e * y ** 4; r.SII += e * y ** 3 * yb; r.SIII += e * y * y * yb * yb; r.SV += e * y * yb ** 3; }
+    const dd = d2 / n2 - d1 / n1;
+    r.CI = A * y * dd; r.CII = Ab * y * dd;
+    nu = nu2; nub = nub2;
+    return r;
   }
-  const sum = {}; ['SI', 'SII', 'SIII', 'SIV', 'SV', 'CI', 'CII'].forEach(k => sum[k] = rows.reduce((a, r) => a + r[k], 0));
+  const K7 = ['SI', 'SII', 'SIII', 'SIV', 'SV', 'CI', 'CII'];
+  const add = (row, r) => K7.forEach(k => row[k] = (row[k] || 0) + r[k]);
+  const rows = [];
+  for (let i = 1; i <= N - 2; i++) {
+    const s = M.s[i], n1 = M.n[i - 1][w], n2 = M.n[i][w], c = s.c;
+    const d1 = M.sgn[i - 1] * (Math.abs(M.n[i - 1][wl]) - Math.abs(M.n[i - 1][wh])), d2 = M.sgn[i] * (Math.abs(M.n[i][wl]) - Math.abs(M.n[i][wh]));
+    const row = { i };
+    add(row, surf(c, n1, n2, d1, d2, (s.k * c * c * c / 8 + (s.a[0] || 0)) * (n2 - n1)));
+    if (s.dif && !s.mirror) {
+      const d = s.dif, K = -d.dP[w] * M.sgn[i], NS = 1e4 * Math.sign(n2), ns = n2 + NS;
+      const lr = M.waves[wl] / M.waves[w], hr = M.waves[wh] / M.waves[w];
+      const dS = d2 + NS * (lr - hr);                       // dispersion of the Sweatt medium
+      const half = K / (2 * NS);
+      const b4dn = -(d.lam[w] / (2 * Math.PI)) * d.m * (d.p[1] || 0) / (d.R2 * d.R2) * M.sgn[i];
+      add(row, surf(c + half, n2, ns, d2, dS, b4dn));
+      add(row, surf(c - half, ns, n2, dS, d2, 0));
+      row.dif = true;
+    }
+    rows.push(row);
+    y = y + s.t * nu / n2; yb = yb + s.t * nub / n2;
+  }
+  const sum = {}; K7.forEach(k => sum[k] = rows.reduce((a, r) => a + r[k], 0));
   return { rows, sum, H };
 }
 
@@ -704,6 +745,7 @@ function collectVars(sys) {
     if (s.vt && s.ts !== 'f' && !mcS.includes(i) && i < sys.surfaces.length - 1) v.push({ k: 't', i });
     if (s.vk) v.push({ k: 'k', i });
     if (s.va) s.va.forEach((on, j) => { if (on) v.push({ k: 'a', i, j }); });
+    if (s.dif && s.vd) s.vd.forEach((on, j) => { if (on) v.push({ k: 'd', i, j }); });
   });
   if (mcS.length) sys.mc.cfgs.forEach((c, ci) => (c.vt || []).forEach((on, j) => { if (on && j < mcS.length) v.push({ k: 'm', ci, j }); }));
   return v;
@@ -714,6 +756,7 @@ function getVar(sys, v) {
   if (v.k === 't') return +s.t;
   if (v.k === 'k') return +s.k || 0;
   if (v.k === 'a') return (s.a && s.a[v.j]) || 0;
+  if (v.k === 'd') return (s.dif && s.dif.p && s.dif.p[v.j]) || 0;
   if (v.k === 'm') { const c = sys.mc.cfgs[v.ci]; return +c.t[v.j]; }
 }
 function setVar(sys, v, x) {
@@ -723,11 +766,13 @@ function setVar(sys, v, x) {
   else if (v.k === 'k') s.k = x;
   else if (v.k === 'a') { s.a = s.a || []; while (s.a.length <= v.j) s.a.push(0); s.a[v.j] = x; }
   else if (v.k === 'm') sys.mc.cfgs[v.ci].t[v.j] = x;
+  else if (v.k === 'd') { const p = s.dif.p; while (p.length <= v.j) p.push(0); p[v.j] = x; }
 }
 function varStep(sys, v) {
   if (v.k === 'c') return 1e-7;
   if (v.k === 't' || v.k === 'm') return 1e-5;
   if (v.k === 'k') return 1e-5;
+  if (v.k === 'd') return 1e-3;
   const s = sys.surfaces[v.i], R = Math.max(+s.sd || 0, 10);
   return 1e-7 / Math.pow(R, 2 * v.j + 4) * 10;
 }
@@ -912,13 +957,14 @@ function zmxImport(text) {
       case 'PWAV': pwav = num(tk[1]); break;
       case 'MNUM': if (num(tk[1]) > 1) warn.add('Multi-configuration (MNUM) was not imported'); break;
       case 'SURF': cur = { r: 0, t: 0, mat: '', k: 0 }; sys.surfaces[num(tk[1])] = cur; break;
-      case 'TYPE': if (cur) { const ty = tk[1]; if (ty === 'EVENASPH') cur._ea = true; else if (ty !== 'STANDARD') { warn.add('Unsupported surface type ' + ty + ' imported as standard'); } } break;
+      case 'TYPE': if (cur) { const ty = tk[1]; if (ty === 'EVENASPH') cur._ea = true; else if (ty === 'BINARY_2') { cur._ea = true; cur._b2 = true; } else if (ty !== 'STANDARD') { warn.add('Unsupported surface type ' + ty + ' imported as standard'); } } break;
       case 'CURV': if (cur) { const c = num(tk[1]) / scale; cur.r = c === 0 ? 0 : 1 / c; } break;
       case 'DISZ': if (cur) cur.t = /INF/i.test(tk[1]) ? 1e10 : num(tk[1]) * scale; break;
       case 'CONI': if (cur) cur.k = num(tk[1]); break;
       case 'STOP': if (cur) cur.stop = true; break;
       case 'COMM': if (cur) cur.note = ln.slice(5).trim(); break;
       case 'DIAM': if (cur) { cur._sd = num(tk[1]) * scale; cur._sdfix = tk[2] === '1'; } break;
+      case 'XDAT': if (cur) { (cur._x = cur._x || {})[num(tk[1])] = num(tk[2]); } break;
       case 'PARM': if (cur) { const j = num(tk[1]); (cur._p = cur._p || {})[j] = num(tk[2]); } break;
       case 'GLAS': if (cur) {
         const g = (tk[1] || '').toUpperCase();
@@ -934,8 +980,15 @@ function zmxImport(text) {
   sys.surfaces = sys.surfaces.filter(Boolean);
   sys.surfaces.forEach(s => {
     if (s._ea && s._p) { s.a = []; for (let j = 2; j <= 8; j++) s.a.push((s._p[j] || 0) / Math.pow(scale, 2 * j - 1)); if (s._p[1]) warn.add('r² aspheric term was ignored'); while (s.a.length && !s.a[s.a.length - 1]) s.a.pop(); }
+    if (s._b2) {
+      const x = s._x || {}, nt = Math.round(x[1] || 0), R = (x[2] || 0) * scale;
+      const p = []; for (let j = 0; j < nt; j++) p.push(x[j + 3] || 0);
+      while (p.length && !p[p.length - 1]) p.pop();
+      if (R > 0 && p.length) s.dif = { m: s._p && s._p[0] != null ? s._p[0] : 1, R, p };
+      warn.add('Binary 2 diffractive surface imported; check order, normalization radius and coefficients');
+    }
     if (s._sdfix && s._sd > 0) s.sd = s._sd;
-    delete s._ea; delete s._p; delete s._sd; delete s._sdfix;
+    delete s._ea; delete s._p; delete s._sd; delete s._sdfix; delete s._b2; delete s._x;
   });
   if (ftype === 1) sys.fields.type = 'height';
   else if (ftype > 1) { warn.add('Image-height field type is not supported; values imported as angles'); }
@@ -968,10 +1021,15 @@ function zmxExport(sys, ci) {
     const o = sys.surfaces[i];
     L.push('SURF ' + i);
     if (s.stop && i === M.stop) L.push('  STOP');
-    L.push('  TYPE ' + (s.hasA ? 'EVENASPH' : 'STANDARD'));
+    L.push('  TYPE ' + (s.dif ? 'BINARY_2' : s.hasA ? 'EVENASPH' : 'STANDARD'));
     if (o.note) L.push('  COMM ' + o.note);
     L.push('  CURV ' + zmxNum(s.c) + ' 0 0 0 0 ""');
-    if (s.hasA) { L.push('  PARM 1 0'); s.a.forEach((v, j) => L.push('  PARM ' + (j + 2) + ' ' + zmxNum(v))); }
+    if (s.hasA || s.dif) { L.push('  PARM 1 0'); s.a.forEach((v, j) => L.push('  PARM ' + (j + 2) + ' ' + zmxNum(v))); }
+    if (s.dif) {
+      L.push('  PARM 0 ' + zmxNum(s.dif.m));
+      L.push('  XDAT 1 ' + zmxNum(s.dif.p.length) + ' 0 0 0 0 ""', '  XDAT 2 ' + zmxNum(s.dif.R) + ' 0 0 0 0 ""');
+      s.dif.p.forEach((v, j) => L.push('  XDAT ' + (j + 3) + ' ' + zmxNum(v) + ' 0 0 0 0 ""'));
+    }
     L.push('  DISZ ' + (isFinite(s.t) ? zmxNum(s.t) : 'INFINITY'));
     if (s.mirror) L.push('  GLAS MIRROR 0 0 1.5 4.0E+1 0 0 0 0 0 0');
     else if (!s.mat.air) {

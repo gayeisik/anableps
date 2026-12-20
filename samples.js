@@ -641,5 +641,108 @@ self.OD_SAMPLES = [
     }
    }
   }
+ },
+{
+ "id": "hybrid",
+ "name": "Hybrid achromat (refractive + diffractive)",
+ "desc": "f = 100 mm, F/4, ±3°, visible. One N-BK7 lens with a Binary 2 diffractive surface on the back that corrects the color.",
+ "sys": {
+  "name": "Hybrid achromat f=100 F/4",
+  "ap": {
+   "type": "FNO",
+   "v": 4
+  },
+  "fields": {
+   "type": "angle",
+   "list": [
+    {
+     "v": 0,
+     "w": 1
+    },
+    {
+     "v": 2.1,
+     "w": 1
+    },
+    {
+     "v": 3,
+     "w": 1
+    }
+   ]
+  },
+  "waves": [
+   {
+    "l": 0.4861,
+    "w": 1
+   },
+   {
+    "l": 0.5876,
+    "w": 1
+   },
+   {
+    "l": 0.6563,
+    "w": 1
+   }
+  ],
+  "prim": 1,
+  "rayAim": false,
+  "surfaces": [
+   {
+    "r": 0,
+    "t": 10000000000,
+    "k": 0,
+    "mat": ""
+   },
+   {
+    "r": 57.361337,
+    "t": 5,
+    "mat": "N-BK7",
+    "stop": true,
+    "vr": 1,
+    "k": 0
+   },
+   {
+    "r": -1477.9585,
+    "t": 95,
+    "mat": "",
+    "ts": "f",
+    "vr": 1,
+    "vd": [
+     1,
+     1
+    ],
+    "dif": {
+     "m": 1,
+     "R": 12.5,
+     "p": [
+      -560.64849,
+      86.142082
+     ]
+    },
+    "k": 0
+   },
+   {
+    "r": 0,
+    "t": 0,
+    "k": 0,
+    "mat": ""
+   }
+  ],
+  "opt": {
+   "cons": [
+    {
+     "t": "EFL",
+     "v": 100,
+     "w": 1
+    }
+   ],
+   "bounds": {
+    "gct": 2,
+    "get": 1,
+    "act": 0.5,
+    "aet": 0
+   }
+  },
+  "mats": []
  }
+}
 ];

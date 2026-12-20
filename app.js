@@ -149,7 +149,7 @@ function lensHTML() {
       <td>${i < N - 1 ? `<input class="mat${mat ? '' : ' bad'}" data-k="m:${i}" value="${esc(s.mat)}" list="matlist" autocapitalize="characters" spellcheck="false" aria-label="Material ${i}">` : ''}</td>
       <td>${i > 0 ? `<input class="sd${s.sd ? '' : ' auto'}" data-k="sd:${i}" value="${s.sd ? fmt(s.sd) : ''}" placeholder="${autoSd}" inputmode="decimal" aria-label="Semi-diameter ${i}">` : ''}</td>
       <td>${i > 0 ? `<div class="c"><input class="k" data-k="k:${i}" value="${s.k ? fmt(s.k) : '0'}" inputmode="decimal" aria-label="Conic ${i}">${vbtn('k:' + i, s.vk)}</div>` : ''}</td>
-      <td>${s.a && s.a.some(v => v) ? '<span class="tag">asph</span>' : ''}${s.note ? `<span class="tag">${esc(s.note.slice(0, 14))}</span>` : ''}</td></tr>`;
+      <td>${s.a && s.a.some(v => v) ? '<span class="tag">asph</span>' : ''}${s.dif ? '<span class="tag dif">DOE</span>' : ''}${s.note ? `<span class="tag">${esc(s.note.slice(0, 14))}</span>` : ''}</td></tr>`;
   });
   return `<div class="ltools">
       <button data-do="insB">+ Above</button><button data-do="insA">+ Below</button><button data-do="del">Delete</button>
@@ -159,6 +159,22 @@ function lensHTML() {
     ${matDatalist()}
     <p class="small mute">Material: catalog name (N-BK7, GERMANIUM, ZNSE…), model glass <b>nd/vd</b> (e.g. 1.62/36.4), a constant index (e.g. 4.0) or MIRROR. Empty = air. An empty semi-diameter is computed automatically; a typed value is fixed and clips rays (vignetting). <b>V</b> = optimization variable.</p>
     ${detailHTML()}`;
+}
+function difHTML(i, s) {
+  const d = s.dif;
+  if (!d) return `<div class="row" style="margin-top:10px"><button data-do="difon">+ Make diffractive (Binary 2)</button></div>`;
+  const vd = s.vd || [], P2 = M && M.s[i] && M.s[i].dif ? M.s[i].dif : null;
+  const K = P2 ? -P2.dP[M.prim] : 0;
+  const coef = ['A1 (ρ²)', 'A2 (ρ⁴)', 'A3 (ρ⁶)', 'A4 (ρ⁸)', 'A5 (ρ¹⁰)'].map((lab, j) =>
+    `<label>${lab}<span class="c"><input data-k="dp:${i}:${j}" value="${d.p[j] ? fmt(d.p[j], 8) : '0'}" inputmode="decimal">${vbtn('d:' + i + ':' + j, vd[j])}</span></label>`).join('');
+  return `<h3>Diffractive surface</h3>
+    <div class="det">
+      <label>Diffraction order<input data-k="dm:${i}" value="${fmt(d.m)}" inputmode="decimal"></label>
+      <label>Norm. radius (mm)<input data-k="dR:${i}" value="${fmt(d.R)}" inputmode="decimal"></label>
+      ${coef}
+    </div>
+    <p class="small mute">Phase φ = M·Σ Aᵢ ρ²ⁱ radians, ρ = r / norm. radius, same as Zemax Binary 2. Negative A1 = positive power.${K ? ` Diffractive power at the primary λ: ${K.toExponential(4)} mm⁻¹ (f = ${fx(1 / K, 2)} mm).` : ''} All light is assumed to go into the chosen order (no efficiency model).</p>
+    <div class="row"><button data-do="difoff">Remove diffractive</button></div>`;
 }
 function detailHTML() {
   const i = ui.sel, S = sys.surfaces, N = S.length; if (i <= 0 || i >= N) return '';
@@ -176,6 +192,7 @@ function detailHTML() {
       <label>Aperture stop<select data-k="stop:${i}"><option value="0">No</option><option value="1"${s.stop ? ' selected' : ''}>Yes</option></select></label>
       ${asf}
     </div>
+    ${i < N - 1 ? difHTML(i, s) : ''}
     <p class="small mute">${gi ? `Material: nd ${gi.nd.toFixed(5)}, vd ${gi.vd.toFixed(2)}` : 'Medium: air'}${M && M.s[i].mat && M.s[i].mat.range ? `, valid range ${M.s[i].mat.range[0]}–${M.s[i].mat.range[1]} µm` : ''}
     ${isFinite(sag) ? ` · Sag at edge ${fx(sag, 3)} mm` : ''}${et ? ` · Edge thickness to next surface ${et}` : ''}</p>
     <p class="small mute">Even asphere: z = c·r²/(1+√(1−(1+k)c²r²)) + A4·r⁴ + A6·r⁶ + …</p></div>`;
@@ -260,7 +277,7 @@ function mcHTML() {
 function optHTML() {
   const o = sys.opt || {}, cons = o.cons || [], B = o.bounds || {};
   const vars = O.collectVars(sys), nc = O.cfgCount(sys);
-  const vtxt = vars.map(v => v.k === 'c' ? 'R' + v.i : v.k === 't' ? 'T' + v.i : v.k === 'k' ? 'K' + v.i : v.k === 'a' ? 'A' + (4 + 2 * v.j) + '@' + v.i : 'T' + sys.mc.surfs[v.j] + '/k' + (v.ci + 1)).join(', ');
+  const vtxt = vars.map(v => v.k === 'c' ? 'R' + v.i : v.k === 't' ? 'T' + v.i : v.k === 'k' ? 'K' + v.i : v.k === 'a' ? 'A' + (4 + 2 * v.j) + '@' + v.i : v.k === 'd' ? 'DOE A' + (v.j + 1) + '@' + v.i : 'T' + sys.mc.surfs[v.j] + '/k' + (v.ci + 1)).join(', ');
   const cfgOpt = (c) => nc > 1 ? `<select data-k="${c}"><option value="all">All</option>${sys.mc.cfgs.map((x, i) => `<option value="${i}">${i + 1}</option>`).join('')}</select>` : '';
   const crow = cons.map((c, i) => `<tr><td><select data-k="ct:${i}:t">${Object.entries(O.CON_TYPES).map(([k, d]) => `<option value="${k}"${c.t === k ? ' selected' : ''}>${d.ad}</option>`).join('')}</select></td>
      ${nc > 1 ? `<td>${cfgOpt('ct:' + i + ':cfg').replace(`value="${c.cfg ?? 'all'}"`, `value="${c.cfg ?? 'all'}" selected`)}</td>` : ''}
@@ -308,7 +325,7 @@ function shiftMc(at, d) { if (!sys.mc) return; sys.mc.surfs = sys.mc.surfs.map(s
 $('ebody').addEventListener('change', e => {
   const el = e.target, k = el.dataset.k; if (!k) return;
   const p = k.split(':'), val = el.value;
-  const i = +p[1];
+  const i = +p[1], p2 = p[2];
   const num = (inf) => { const v = parseNum(val, inf); if (v === null || Number.isNaN(v)) { toast('Invalid number: ' + val); renderEditDeferred(); return null; } return v; };
   switch (p[0]) {
     case 'r': { const v = num(true); if (v == null) return; commit(s => { s.surfaces[i].r = isFinite(v) ? v : 0; }); break; }
@@ -328,6 +345,9 @@ $('ebody').addEventListener('change', e => {
     case 'k': { const v = num(); if (v == null) return; commit(s => { s.surfaces[i].k = v; }); break; }
     case 'a': { const v = num(); if (v == null) return; commit(s => { const S = s.surfaces[i]; S.a = S.a || []; while (S.a.length <= +p[2]) S.a.push(0); S.a[+p[2]] = v; while (S.a.length && !S.a[S.a.length - 1]) S.a.pop(); }); break; }
     case 'note': commit(s => { s.surfaces[i].note = val; }); break;
+    case 'dm': { const v = num(); if (v == null) return; commit(s => { s.surfaces[i].dif.m = v; }); break; }
+    case 'dR': { const v = num(); if (v == null) return; if (v <= 0) return toast('Normalization radius must be positive'); commit(s => { s.surfaces[i].dif.R = v; }); break; }
+    case 'dp': { const v = num(); if (v == null) return; commit(s => { const p = s.surfaces[i].dif.p; while (p.length <= +p2) p.push(0); p[+p2] = v; while (p.length > 1 && !p[p.length - 1]) p.pop(); }); break; }
     case 'ts': commit(s => { s.surfaces[i].ts = val; if (val === 'f') s.surfaces[i].vt = false; }); break;
     case 'stop': commit(s => { s.surfaces.forEach((x, j) => x.stop = val === '1' ? j === i : (j === i ? false : x.stop)); if (!s.surfaces.some(x => x.stop)) s.surfaces[1].stop = true; }); break;
     case 'aptype': commit(s => { s.ap.type = val; }); break;
@@ -397,7 +417,7 @@ $('ebody').addEventListener('click', e => {
       ui.sel = Math.min(sel, sys.surfaces.length - 2); renderEdit(); break;
     case 'stop': if (sel <= 0 || sel >= N - 1) return toast('Select a surface'); commit(s => s.surfaces.forEach((x, j) => x.stop = j === sel)); break;
     case 'allR': commit(s => s.surfaces.forEach((x, j) => { if (j > 0 && j < N - 1 && !(s.surfaces[j].mat === 'MIRROR' && false)) x.vr = true; })); break;
-    case 'noV': commit(s => { s.surfaces.forEach(x => { delete x.vr; delete x.vt; delete x.vk; delete x.va; }); if (s.mc) s.mc.cfgs.forEach(c => c.vt = c.t.map(() => false)); }); break;
+    case 'noV': commit(s => { s.surfaces.forEach(x => { delete x.vr; delete x.vt; delete x.vk; delete x.va; delete x.vd; }); if (s.mc) s.mc.cfgs.forEach(c => c.vt = c.t.map(() => false)); }); break;
     case 'fadd': if (sys.fields.list.length >= 8) return toast('At most 8 fields'); commit(s => { const l = s.fields.list; l.push({ v: l.length ? +l[l.length - 1].v : 0, w: 1 }); }); break;
     case 'fdel': if (sys.fields.list.length <= 1) return; commit(s => s.fields.list.splice(i, 1)); break;
     case 'fstd': { const mx = Math.max(...sys.fields.list.map(f => Math.abs(f.v))) || 10; commit(s => { s.fields.list = [0, 0.7, 1].map(k => ({ v: +(k * mx).toPrecision(6), w: 1 })); }); break; }
@@ -411,6 +431,12 @@ $('ebody').addEventListener('click', e => {
     case 'mcdel': if (sys.mc.cfgs.length <= 1) return toast('At least one configuration must remain'); commit(s => { s.mc.cfgs.splice(i, 1); s.mc.active = Math.min(s.mc.active || 0, s.mc.cfgs.length - 1); }); break;
     case 'cadd': commit(s => { s.opt.cons = s.opt.cons || []; s.opt.cons.push({ t: 'EFL', v: P && isFinite(P.efl) ? +P.efl.toFixed(3) : 50, w: 1 }); }); break;
     case 'cdel': commit(s => s.opt.cons.splice(i, 1)); break;
+    case 'difon': {
+      if (sel <= 0 || sel >= N - 1) return;
+      const sd = SD && SD[sel] ? +SD[sel].toPrecision(3) : 10;
+      commit(s => { s.surfaces[sel].dif = { m: 1, R: sd, p: [0] }; }); break;
+    }
+    case 'difoff': commit(s => { delete s.surfaces[sel].dif; delete s.surfaces[sel].vd; }); break;
     case 'orun': startOpt('full'); break;
     case 'ofocus': startOpt('focus'); break;
     case 'ostop': if (opRun) opRun.stop = true; break;
@@ -423,6 +449,7 @@ function toggleVar(key) {
     else if (p[0] === 't') s.surfaces[i].vt = !s.surfaces[i].vt;
     else if (p[0] === 'k') s.surfaces[i].vk = !s.surfaces[i].vk;
     else if (p[0] === 'a') { const S = s.surfaces[i]; S.va = S.va || []; S.va[+p[2]] = !S.va[+p[2]]; S.a = S.a || []; while (S.a.length <= +p[2]) S.a.push(0); }
+    else if (p[0] === 'd') { const S = s.surfaces[i]; S.vd = S.vd || []; S.vd[+p[2]] = !S.vd[+p[2]]; const q = S.dif.p; while (q.length <= +p[2]) q.push(0); }
     else if (p[0] === 'mct') { const c = s.mc.cfgs[i]; c.vt = c.vt || []; c.vt[+p[2]] = !c.vt[+p[2]]; }
   });
 }
@@ -594,6 +621,11 @@ function drawLayout() {
       g.strokeStyle = C.mute; g.setLineDash([3, 3]); g.lineWidth = 1; g.beginPath(); pts.forEach((p, k) => k ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1]))); g.stroke(); g.setLineDash([]);
     }
   }
+  // diffractive surfaces: red dotted overlay
+  for (let i = 1; i < N - 1; i++) if (M.s[i].dif) {
+    const H = SD[i] || 0, pts = prof(i, H, H);
+    g.strokeStyle = C.red; g.lineWidth = 2; g.setLineDash([2, 3]); g.beginPath(); pts.forEach((p, k) => k ? g.lineTo(X(p[0]) + 2, Y(p[1])) : g.moveTo(X(p[0]) + 2, Y(p[1]))); g.stroke(); g.setLineDash([]);
+  }
   // stop
   { const i = M.stop, z = M.z[i] + (O.sagAt(M.s[i], M.Rs) || 0), r = M.Rs, e = Math.min(Math.max(r * 0.12, 8 / view.s), 22 / view.s);
     g.strokeStyle = C.ink; g.lineWidth = 2.5; g.beginPath(); g.moveTo(X(z), Y(r)); g.lineTo(X(z), Y(r + e)); g.moveTo(X(z), Y(-r)); g.lineTo(X(z), Y(-r - e)); g.stroke(); }
@@ -737,7 +769,7 @@ function anaSeidel(bar, body) {
   body.innerHTML = `<div class="legend">${SKEYS.map((k, j) => `<span><i style="background:${SCOL[j]}"></i>${k[1]} (${k[0]})</span>`).join('')}</div>
     <div style="padding:10px"><canvas id="sdc" style="aspect-ratio:16/9;max-height:60vh"></canvas></div>
     <div class="tw" style="margin:0 12px 12px"><table class="t"><thead><tr><th>Surface</th>${SKEYS.map(k => `<th class="r">${k[0]}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr><td>${r.i}</td>${SKEYS.map(k => `<td class="r">${r[k[0]].toExponential(2)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
-    <p class="small mute" style="padding:0 12px">Third-order Seidel sums (mm, Welford sign convention) for the primary wavelength and maximum field. Conic and A4 contributions are included. Color terms are between the shortest and longest wavelengths.</p>`;
+    <p class="small mute" style="padding:0 12px">Third-order Seidel sums (mm, Welford sign convention) for the primary wavelength and maximum field. Conic and A4 contributions are included. Diffractive surfaces use the Sweatt model (their A2 term is included, higher terms are not). Color terms are between the shortest and longest wavelengths.</p>`;
   const c = $('sdc'), { g, w, h } = prep(c), L = 50, T = 10, B = 24, pw = w - L - 10, ph = h - T - B;
   const Y = v => T + ph / 2 - v / mx * ph / 2;
   g.font = '11px Inter,system-ui,sans-serif'; g.strokeStyle = C.line; g.fillStyle = C.mute; g.textAlign = 'right'; g.textBaseline = 'middle';
@@ -750,6 +782,10 @@ function anaSeidel(bar, body) {
   g.strokeStyle = C.mute; g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(L + pw, Y(0)); g.stroke();
 }
 /* ---- Data ---- */
+function difRows() {
+  const r = M.s.map((s, i) => s.dif ? `<tr><td>${i}</td><td class="r">${fmt(s.dif.m)}</td><td class="r">${fmt(s.dif.R)}</td>${[0, 1, 2, 3].map(j => `<td class="r">${s.dif.p[j] ? fmt(s.dif.p[j], 7) : ''}</td>`).join('')}<td class="r">${fx(1 / -s.dif.dP[M.prim], 2)}</td></tr>` : '').join('');
+  return r ? `<h3>Diffractive surfaces (Binary 2)</h3><div class="tw"><table class="t"><thead><tr><th>Surface</th><th class="r">Order</th><th class="r">Norm. radius</th><th class="r">A1</th><th class="r">A2</th><th class="r">A3</th><th class="r">A4</th><th class="r">f (diffr.)</th></tr></thead><tbody>${r}</tbody></table></div>` : '';
+}
 function anaData(bar, body) {
   bar.innerHTML = '';
   const sp = M.fields.map((f, i) => O.spot(M, i, 6)), ws = M.fields.map((f, i) => O.wavefrontStats(M, i, 16));
@@ -769,6 +805,7 @@ function anaData(bar, body) {
     ${sp.map((s, i) => `<tr><td>${fieldLabel(M.fields[i].v)}</td><td class="r">${s.chief ? fx(s.chief[1], 4) : '—'}</td><td class="r">${um(s.rms)}</td><td class="r">${um(s.geo)}</td><td class="r">${ws[i] ? ws[i].rms.toFixed(4) : '—'}</td><td class="r">${ws[i] ? ws[i].strehl.toFixed(3) : '—'}</td></tr>`).join('')}</tbody></table></div>
     <h3>Prescription</h3>
     <div class="tw"><table class="t"><thead><tr><th>Surface</th><th class="r">Radius</th><th class="r">Thickness</th><th>Material</th><th class="r">nd</th><th class="r">vd</th><th class="r">Semi-dia</th><th class="r">Conic</th><th class="r">Edge th.</th></tr></thead><tbody>${pres}</tbody></table></div>
+    ${difRows()}
     <p class="small mute">Wavelengths: ${sys.waves.map(w => fmt(w.l, 5)).join(', ')} µm · primary ${fmt(sys.waves[sys.prim].l, 5)} µm${O.cfgCount(sys) > 1 ? ' · configuration ' + ((sys.mc.active || 0) + 1) : ''}</p></div>`;
 }
 
@@ -850,7 +887,7 @@ function showExport(kind) {
   let text, name, mime, note = '';
   if (kind === 'zmx') {
     text = O.zmxExport(sys); name = safeName() + '.zmx'; mime = 'text/plain';
-    note = 'Writes standard and even-asphere surfaces, catalog glasses (or an nd/vd model glass), fields, wavelengths and aperture. ' + (O.cfgCount(sys) > 1 ? '<b>Only the active configuration</b> is written (multi-configuration is not exported). ' : '') + 'After opening in OpticStudio, check the glasses and semi-diameters.';
+    note = 'Writes standard, even-asphere and Binary 2 diffractive surfaces, catalog glasses (or an nd/vd model glass), fields, wavelengths and aperture. ' + (O.cfgCount(sys) > 1 ? '<b>Only the active configuration</b> is written (multi-configuration is not exported). ' : '') + 'After opening in OpticStudio, check the glasses and semi-diameters.';
   } else { text = JSON.stringify(sys, null, 1); name = safeName() + '.json'; mime = 'application/json'; note = 'This file holds the whole design (configurations, constraints and variables included); open it on another device with Import.'; }
   modal(kind === 'zmx' ? 'Export as Zemax .zmx' : 'Export as .json', `<p class="small mute">${note}</p>
     <div class="row" style="margin-bottom:8px"><button class="pri" id="exDl">Download (${esc(name)})</button><button id="exCp">Copy to clipboard</button></div>
@@ -908,7 +945,7 @@ function reverseSystem() {
       const ns = { r: src.r ? -src.r : 0, k: src.k || 0, mat: j < m ? S[m - j].mat : objMat, t: j < m ? S[m - j].t : (objT >= 1e9 ? S[m].t : objT) };
       if (src.a) ns.a = src.a.map(v => -v);
       if (src.stop) ns.stop = true; if (src.sd) ns.sd = src.sd; if (src.note) ns.note = src.note;
-      if (src.vr) ns.vr = true; if (src.vk) ns.vk = true; if (src.va) ns.va = src.va.slice();
+      if (src.dif) ns.dif = JSON.parse(JSON.stringify(src.dif)); if (src.vr) ns.vr = true; if (src.vk) ns.vk = true; if (src.va) ns.va = src.va.slice();
       out.push(ns);
     }
     out[0].t = 1e10; s.fields.type = 'angle';
@@ -933,8 +970,8 @@ function showWelcome() {
   $('wlGo').onclick = closeModal;
 }
 function showAbout() {
-  modal('', welcomeHTML() + `<h3>What it does</h3><p class="small">A sequential lens-design notebook that runs in the browser. All calculations happen on this device, and designs are stored only in this browser. Real ray tracing (spherical, conic and even-asphere surfaces, mirrors) · paraxial data · spot, ray fan, OPD, FFT MTF, field curvature, distortion, lateral color, Seidel · multi-configuration (zoom) · damped least-squares optimization · Schott, infrared and crystal materials, nd/vd model glass, custom Sellmeier · .zmx read/write.</p>
-   <h3>Limits</h3><p class="small">Rotationally symmetric, coaxial systems only (no tilts, decenters or coordinate breaks) · fields in y only · no diffractive surfaces, GRIN, non-sequential tracing, polarization, coatings, thermal effects or tolerancing · glasses use room-temperature Sellmeier data · MTF uses approximate pupil scaling for off-axis fields. Always verify an important design in OpticStudio, CODE V or similar.</p>
+  modal('', welcomeHTML() + `<h3>What it does</h3><p class="small">A sequential lens-design notebook that runs in the browser. All calculations happen on this device, and designs are stored only in this browser. Real ray tracing (spherical, conic, even-asphere and diffractive Binary 2 surfaces, mirrors) · paraxial data · spot, ray fan, OPD, FFT MTF, field curvature, distortion, lateral color, Seidel · multi-configuration (zoom) · damped least-squares optimization · Schott, infrared and crystal materials, nd/vd model glass, custom Sellmeier · .zmx read/write.</p>
+   <h3>Limits</h3><p class="small">Rotationally symmetric, coaxial systems only (no tilts, decenters or coordinate breaks) · fields in y only · no GRIN, non-sequential tracing, polarization, coatings, thermal effects or tolerancing · diffractive surfaces send all light into one order (no efficiency or stray orders) · glasses use room-temperature Sellmeier data · MTF uses approximate pupil scaling for off-axis fields. Always verify an important design in OpticStudio, CODE V or similar.</p>
    <h3>Tips</h3><p class="small">Commas work as decimal separators (1,5). Enter moves to the next row. Ctrl/⌘+Z undoes, Ctrl/⌘+S saves. Double-tap the layout to fit it.</p>
    <div class="row wl-foot"><span></span><button class="pri" id="wlGo">Close</button></div>`);
   $('wlGo').onclick = closeModal;
@@ -983,6 +1020,7 @@ function designText(s) {
     const parts = [lab, 'r=' + (x.r ? fmt(x.r) : 'flat')];
     if (i < N - 1) parts.push('t=' + (i === 0 && x.t >= 1e9 ? 'inf' : fmt(x.t)) + (x.ts === 'f' ? '(focus solve)' : ''), 'mat=' + (x.mat || 'air'));
     if (x.k) parts.push('k=' + fmt(x.k)); if (x.a && x.a.some(v => v)) parts.push('a=[' + x.a.map(v => fmt(v, 6)).join(',') + ']');
+    if (x.dif) parts.push('DOE(m=' + x.dif.m + ',R=' + x.dif.R + ',A=[' + x.dif.p.map(v => fmt(v, 7)).join(',') + '])');
     if (x.sd) parts.push('sd=' + fmt(x.sd)); if (x.note) parts.push('note="' + x.note.slice(0, 40) + '"');
     return '  [' + i + '] ' + parts.join(' ');
   });
@@ -1004,6 +1042,7 @@ function applyChanges(base, ch) {
       ['k', 'sd'].forEach(k => { if (x[k] != null && isFinite(+x[k])) o[k] = +x[k]; });
       if (Array.isArray(x.a)) o.a = x.a.map(Number).filter(isFinite);
       if (x.stop) o.stop = true; if (x.ts === 'f') o.ts = 'f'; if (x.note) o.note = String(x.note);
+      if (x.dif && +x.dif.R > 0 && Array.isArray(x.dif.p)) o.dif = { m: x.dif.m == null ? 1 : +x.dif.m, R: +x.dif.R, p: x.dif.p.map(Number).filter(isFinite) };
       return o;
     });
     if (!s.surfaces.some(x => x.stop)) s.surfaces[1].stop = true;
@@ -1019,6 +1058,8 @@ function applyChanges(base, ch) {
     if (e.sd != null) x.sd = +e.sd > 0 ? +e.sd : 0;
     if (Array.isArray(e.a)) x.a = e.a.map(Number).filter(isFinite);
     if (e.stop) s.surfaces.forEach((y, j) => y.stop = j === i);
+    if (e.dif === null || e.dif === false) delete x.dif;
+    else if (e.dif && typeof e.dif === 'object') { const d = x.dif || { m: 1, R: 10, p: [] }; if (e.dif.m != null) d.m = +e.dif.m; if (+e.dif.R > 0) d.R = +e.dif.R; if (Array.isArray(e.dif.p)) d.p = e.dif.p.map(Number).filter(isFinite); x.dif = d; }
     if (e.focusSolve != null) { if (e.focusSolve) x.ts = 'f'; else delete x.ts; }
   });
   if (ch.ap && ch.ap.type && +ch.ap.v > 0) s.ap = { type: String(ch.ap.type), v: +ch.ap.v };
@@ -1034,6 +1075,7 @@ const CHANGE_SCHEMA = {
       s: { type: 'integer', description: 'Surface index as in the design listing.' }, r: { type: 'number', description: 'Radius mm, 0 = flat' }, t: { type: 'number', description: 'Thickness to next surface, mm' },
       mat: { type: 'string', description: 'Material after the surface: catalog name, nd/vd like "1.62/36.4", "MIRROR" or "" for air' }, k: { type: 'number' },
       a: { type: 'array', items: { type: 'number' }, description: 'Even asphere A4, A6, A8...' }, sd: { type: 'number', description: 'Fixed semi-diameter, 0 = auto' },
+      dif: { type: 'object', description: 'Diffractive Binary 2 phase {m: order, R: norm radius mm, p: [A1, A2, ...] radians}; null removes it' },
       stop: { type: 'boolean' }, focusSolve: { type: 'boolean', description: 'Paraxial focus solve on this thickness' } }, required: ['s'] } },
     surfaces: { type: 'array', description: 'Instead of edits: the complete new surface list from OBJ to IMA (use to add or remove elements). Items {r,t,mat,k,a,sd,stop,ts}; OBJ t "inf" or 1e10 for infinity; set ts:"f" on the last gap for focus.', items: { type: 'object' } },
     ap: { type: 'object', description: '{type: EPD|FNO|NA|STOP, v}' },
@@ -1049,6 +1091,7 @@ How to answer:
 - Ground every claim in the numbers. The latest user message carries the current design and its metrics. Explain which aberration limits the design and why (use the Seidel-style reasoning you know), then what to change.
 - Units: mm, wavelengths in µm, angles in degrees. Radii: positive = center of curvature to the right; 0 = flat. Thickness t is the gap after a surface; material is the medium after the surface ("" = air, "MIRROR" reflects). Surface indices are as listed; OBJ is 0, IMA is last.
 - Materials the app knows: Schott catalog names (N-BK7, N-SF5, F2, N-LAK9, N-SK16, N-SF11, N-FK51A, ...), GERMANIUM, SILICON, ZNSE, ZNS, ZNS_BROAD, F_SILICA, CAF2, BAF2, MGF2, SAPPHIRE, a model glass written as nd/vd (e.g. 1.62/36.4) or a constant index (e.g. 4.0). If unsure a catalog glass exists, use nd/vd.
+- Diffractive surfaces use the Zemax Binary 2 convention: phase = m·Σ A_i (r/R)^(2i) radians; negative A1 = positive power; power K = −λ·m·A1/(π R²) with λ in mm; Abbe number ≈ −3.45 in the visible, so a weak DOE corrects color of a refractive lens. Shown as DOE(m,R,A=[...]).
 - The app has its own damped least-squares optimizer (RMS spot merit, constraints EFL, TTL, BFL, WFNO, DIST, MAG, IMH, thickness limits). When useful, tell the user which variables (V buttons) and constraints to set rather than hand-tuning every number.
 ${aiTools ? `- Tools: use evaluate_changes to test an idea on a copy of the design before you recommend it; never claim an improvement you did not evaluate. When you have a change worth trying, call propose_changes once per alternative (at most 3). Proposals appear under your answer as buttons; the user applies them (Undo works). You cannot change the design yourself.` :
 `- To offer a change the user can apply with one tap, end your answer with a fenced code block marked anableps containing JSON like {"title":"...","edits":[{"s":2,"r":-120.5}]} (keys: edits [{s,r,t,mat,k,a,sd,stop,focusSolve}], or surfaces [full list OBJ..IMA], ap, fields, waves). Only one such block. Say that your numbers are estimates you could not verify.`}

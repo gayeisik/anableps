@@ -97,6 +97,7 @@ table.lde{border-collapse:collapse;width:100%;min-width:600px;font-size:14px}
 .vb.s{font-size:11px}
 .vb.s.on{background:var(--blue);border-color:var(--blue)}
 .tag{display:inline-block;font-size:11px;padding:1px 5px;border-radius:4px;background:var(--panel);color:var(--mute);margin-left:4px}
+.tag.dif{color:var(--red);border:1px solid var(--red);background:transparent}
 
 /* forms */
 .form{display:grid;gap:10px}

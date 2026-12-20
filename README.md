@@ -4,7 +4,7 @@
 
 A sequential lens-design app that runs in the browser. It works on iPad, desktop and phone, and opens offline once added to the home screen.
 
-- Real ray tracing: spherical, conic and even-asphere surfaces, mirrors
+- Real ray tracing: spherical, conic, even-asphere and diffractive (Binary 2) surfaces, mirrors
 - Analyses: lens layout, spot, ray fan, OPD, FFT MTF, field curvature, distortion, lateral color, Seidel
 - Materials: Schott glasses, Ge / Si / ZnSe / ZnS, CaF2, BaF2, sapphire, MgF2, fused silica, nd/vd model glass, custom Sellmeier
 - Multi-configuration (zoom), damped least-squares optimization
