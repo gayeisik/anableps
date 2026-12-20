@@ -777,11 +777,110 @@ function varStep(sys, v) {
   return 1e-7 / Math.pow(R, 2 * v.j + 4) * 10;
 }
 
-const CON_TYPES = {
-  EFL: { ad: 'EFL =', unit: 'mm' }, TTL: { ad: 'Total track ≤', unit: 'mm' }, BFL: { ad: 'Back distance ≥', unit: 'mm' },
-  WFNO: { ad: 'Working F/# =', unit: '' }, DIST: { ad: '|Distortion| ≤', unit: '%' }, MAG: { ad: 'Magnification =', unit: '' },
-  IMH: { ad: 'Image height =', unit: 'mm' }
+/* Merit operands. Keys of the first seven are kept from the old constraint list (saved designs use them).
+   p: parameters (s, s2 surface; fi field 1-based, 0 = all; wl wave 1-based, 0 = all; py pupil y)
+   m: '=' target, '<' at most, '>' at least, 'a<' |value| at most.  rs: scale from shown unit to residual unit */
+const OPS = {
+  EFL:  { zx: 'EFFL', ad: 'Effective focal length', m: '=', unit: 'mm', g: 'First order' },
+  WFNO: { zx: 'WFNO', ad: 'Working F/#', m: '=', unit: '', g: 'First order' },
+  ISFN: { zx: 'ISFN', ad: 'Paraxial image-space F/#', m: '=', unit: '', g: 'First order' },
+  MAG:  { zx: 'PMAG', ad: 'Paraxial magnification', m: '=', unit: '', g: 'First order' },
+  IMH:  { zx: 'PIMH', ad: 'Paraxial image height (max field)', m: '=', unit: 'mm', g: 'First order' },
+  POWR: { zx: 'POWR', ad: 'Surface power', m: '=', unit: '1/mm', p: ['s'], g: 'First order' },
+  TTL:  { zx: 'TOTR', ad: 'Total track (S1 → image) ≤', m: '<', unit: 'mm', g: 'Lengths' },
+  BFL:  { zx: 'BACK', ad: 'Back distance (last thickness) ≥', m: '>', unit: 'mm', g: 'Lengths' },
+  PBFL: { zx: 'PIMD', ad: 'Paraxial back focal distance', m: '=', unit: 'mm', g: 'Lengths' },
+  TTHI: { zx: 'TTHI', ad: 'Sum of thicknesses s1…s2', m: '=', unit: 'mm', p: ['s', 's2'], g: 'Lengths' },
+  CTGT: { zx: 'CTGT', ad: 'Center thickness ≥', m: '>', unit: 'mm', p: ['s'], g: 'Lengths' },
+  CTLT: { zx: 'CTLT', ad: 'Center thickness ≤', m: '<', unit: 'mm', p: ['s'], g: 'Lengths' },
+  CTVA: { zx: 'CTVA', ad: 'Center thickness =', m: '=', unit: 'mm', p: ['s'], g: 'Lengths' },
+  ETGT: { zx: 'ETGT', ad: 'Edge thickness ≥', m: '>', unit: 'mm', p: ['s'], g: 'Lengths' },
+  ETLT: { zx: 'ETLT', ad: 'Edge thickness ≤', m: '<', unit: 'mm', p: ['s'], g: 'Lengths' },
+  RSCE: { zx: 'RSCE', ad: 'RMS spot radius (centroid)', m: '=', unit: 'µm', rs: 1e-3, p: ['fi', 'wl'], g: 'Image quality' },
+  RWCE: { zx: 'RWCE', ad: 'RMS wavefront error (primary λ)', m: '=', unit: 'waves', rs: 0.1, p: ['fi'], g: 'Image quality' },
+  DIST: { zx: 'DIMX', ad: '|Distortion| at max field ≤', m: 'a<', unit: '%', g: 'Image quality' },
+  REAY: { zx: 'REAY', ad: 'Real ray y at surface', m: '=', unit: 'mm', p: ['s', 'fi', 'py'], g: 'Rays' },
+  RAID: { zx: 'RAID', ad: 'Real ray angle after surface', m: '=', unit: '°', rs: 1e-2, p: ['s', 'fi', 'py'], g: 'Rays' },
+  SPHA: { zx: 'SPHA', ad: 'Seidel spherical SI', m: '=', unit: 'mm', p: ['s'], g: 'Seidel (s = 0: sum)' },
+  COMA: { zx: 'COMA', ad: 'Seidel coma SII', m: '=', unit: 'mm', p: ['s'], g: 'Seidel (s = 0: sum)' },
+  ASTI: { zx: 'ASTI', ad: 'Seidel astigmatism SIII', m: '=', unit: 'mm', p: ['s'], g: 'Seidel (s = 0: sum)' },
+  FCUR: { zx: 'FCUR', ad: 'Petzval SIV', m: '=', unit: 'mm', p: ['s'], g: 'Seidel (s = 0: sum)' },
+  SDIS: { zx: 'DIST', ad: 'Seidel distortion SV', m: '=', unit: 'mm', p: ['s'], g: 'Seidel (s = 0: sum)' },
+  AXCL: { zx: 'AXCL', ad: 'Axial colour CI', m: '=', unit: 'mm', p: ['s'], g: 'Seidel (s = 0: sum)' },
+  LACL: { zx: 'LACL', ad: 'Lateral colour CII', m: '=', unit: 'mm', p: ['s'], g: 'Seidel (s = 0: sum)' }
 };
+const CON_TYPES = OPS;   // old name
+const SEI_KEY = { SPHA: 'SI', COMA: 'SII', ASTI: 'SIII', FCUR: 'SIV', SDIS: 'SV', AXCL: 'CI', LACL: 'CII' };
+
+// value of one operand in configuration model M; ctx caches what several operands share
+function opValue(M, ctx, c) {
+  const N = M.N, cl = (v, lo, hi, d) => { v = v == null || v === '' ? d : Math.round(+v); return Math.max(lo, Math.min(hi, isFinite(v) ? v : d)); };
+  const P = ctx.P || (ctx.P = paraxial(M));
+  const surf = (d) => cl(c.s, 0, N - 1, d);
+  const fld = () => cl(c.fi, 1, M.fields.length, 1) - 1;
+  switch (c.t) {
+    case 'EFL': return P.efl;
+    case 'WFNO': return P.wfno;
+    case 'ISFN': return P.fno;
+    case 'MAG': return P.mag;
+    case 'IMH': return P.imgH;
+    case 'POWR': { const i = surf(1); if (i < 1 || i > N - 2) return NaN; const w = M.prim; return M.s[i].c * (M.n[i][w] - M.n[i - 1][w]); }
+    case 'TTL': return P.ttl;
+    case 'BFL': return M.s[N - 2].t;
+    case 'PBFL': return P.bfl;
+    case 'TTHI': { const a = surf(1), b = cl(c.s2, 0, N - 2, N - 2); let t = 0; for (let i = Math.min(a, b); i <= Math.max(a, b); i++) if (i > 0) t += M.s[i].t; return t; }
+    case 'CTGT': case 'CTLT': case 'CTVA': { const i = surf(1); return i > 0 && i < N - 1 ? M.s[i].t : NaN; }
+    case 'ETGT': case 'ETLT': { const i = surf(1); if (i < 1 || i > N - 2) return NaN; const sd = ctx.sd || (ctx.sd = autoSD(M)); return edgeThick(M, sd, i); }
+    case 'DIST': { const fc = ctx.fc || (ctx.fc = fieldCurves(M, 2)); return fc.dist[1]; }
+    case 'RSCE': {
+      const fAll = !(+c.fi >= 1), wAll = !(+c.wl >= 1);
+      const f0 = fAll ? 0 : fld(), f1 = fAll ? M.fields.length - 1 : f0;
+      const w0 = wAll ? 0 : cl(c.wl, 1, M.W, 1) - 1, w1 = wAll ? M.W - 1 : w0;
+      let ss = 0, sw = 0;
+      for (let fi = f0; fi <= f1; fi++) {
+        const f = M.fields[fi], fw = fAll ? (f.w > 0 ? f.w : 0) : 1; if (!fw) continue;
+        const pts = []; let sx = 0, sy = 0, s0 = 0;
+        for (let w = w0; w <= w1; w++) {
+          const ww = wAll ? M.ww[w] : 1; if (!(ww > 0)) continue;
+          const aim = makeAimer(M, w, f.v);
+          for (const g of GQ) { const r = rayTo(M, aim, g[0], g[1]); if (!r.ok) return NaN; const k = ww * g[2]; pts.push([r.x, r.y, k]); sx += k * r.x; sy += k * r.y; s0 += k; }
+        }
+        if (!s0) continue;
+        const cx = sx / s0, cy = sy / s0;
+        for (const p of pts) ss += fw * p[2] * ((p[0] - cx) ** 2 + (p[1] - cy) ** 2);
+        sw += fw * s0;
+      }
+      return sw ? 1e3 * Math.sqrt(ss / sw) : NaN;
+    }
+    case 'RWCE': { const st = wavefrontStats(M, fld(), 12); return st ? st.rms : NaN; }
+    case 'REAY': case 'RAID': {
+      const i = surf(N - 1), f = M.fields[fld()], aim = makeAimer(M, M.prim, f.v);
+      const r = rayTo(M, aim, 0, Math.max(-1, Math.min(1, +c.py || 0)), Math.max(1, i));
+      if (!r.ok) return NaN;
+      return c.t === 'REAY' ? r.y : Math.atan2(r.M, Math.abs(r.N)) / D2R;
+    }
+  }
+  if (SEI_KEY[c.t]) {
+    const S = ctx.sei || (ctx.sei = seidel(M)), i = surf(0);
+    if (!i) return S.sum[SEI_KEY[c.t]];
+    const row = S.rows.find(r => r.i === i); return row ? row[SEI_KEY[c.t]] : NaN;
+  }
+  return NaN;
+}
+function opResidual(c, v) {
+  const d = OPS[c.t]; if (!d) return 0;
+  const tg = +c.v || 0, rs = d.rs || 1;
+  if (!isFinite(v)) return 1e3;
+  let e;
+  switch (d.m) {
+    case '<': e = Math.max(0, v - tg); break;
+    case '>': e = Math.max(0, tg - v); break;
+    case 'a<': e = Math.max(0, Math.abs(v) - tg); break;
+    default: e = v - tg;
+  }
+  return e * rs;
+}
+const opOn = (c, ci) => !c.off && OPS[c.t] && (c.cfg == null || c.cfg === '' || c.cfg === 'all' || +c.cfg === ci);
 
 function meritResiduals(sys, opts, sdCache, wantDetail) {
   const res = [];
@@ -789,10 +888,14 @@ function meritResiduals(sys, opts, sdCache, wantDetail) {
   const nc = cfgCount(sys);
   const B = opts.bounds || {};
   const FAIL = opts.failPen || 1;
+  const SP = opts.spot || {}, spotOn = SP.on !== false, spotK = Math.sqrt(SP.w == null ? 1 : Math.max(0, +SP.w));
+  const cons = opts.cons || [];
+  const det = wantDetail ? { spot: 0, bounds: 0, ops: cons.map(() => 0), vals: cons.map(() => null) } : null;
+  const push = (v, where, k) => { res.push(v); if (det) { if (where === 'o') det.ops[k] += v * v; else det[where] += v * v; } };
   for (let ci = 0; ci < nc; ci++) {
     const M = build(sys, ci);
-    if (M.err.length) { res.push(1e3); failed++; continue; }
-    M.fields.forEach((f, fi) => {
+    if (M.err.length) { push(1e3, 'spot'); failed++; continue; }
+    if (spotOn || wantDetail) M.fields.forEach((f, fi) => {
       if (!(f.w > 0)) return;
       const pts = []; let sx = 0, sy = 0, sw = 0;
       for (let w = 0; w < M.W; w++) {
@@ -807,32 +910,23 @@ function meritResiduals(sys, opts, sdCache, wantDetail) {
       }
       const cx = sw ? sx / sw : 0, cy = sw ? sy / sw : 0;
       pts.forEach(p => {
-        if (!p) { res.push(FAIL, FAIL); spotW += 1; return; }
-        const k = Math.sqrt(p[2]);
-        res.push(k * (p[0] - cx), k * (p[1] - cy));
+        if (!p) { if (spotOn) { push(FAIL * spotK, 'spot'); push(FAIL * spotK, 'spot'); } spotW += 1; return; }
+        const k = Math.sqrt(p[2]) * spotK;
+        if (spotOn) { push(k * (p[0] - cx), 'spot'); push(k * (p[1] - cy), 'spot'); }
         spotW += p[2]; spotSS += p[2] * ((p[0] - cx) ** 2 + (p[1] - cy) ** 2);
       });
     });
-    // kısıtlar
-    const P = paraxial(M);
-    (opts.cons || []).forEach(c => {
-      if (c.off) return;
-      if (c.cfg != null && c.cfg !== '' && c.cfg !== 'all' && +c.cfg !== ci) return;
-      const wt = c.w == null ? 1 : +c.w, v = +c.v;
-      let e = 0;
-      switch (c.t) {
-        case 'EFL': e = isFinite(P.efl) ? P.efl - v : 1e3; break;
-        case 'TTL': e = Math.max(0, P.ttl - v); break;
-        case 'BFL': e = Math.max(0, v - M.s[M.N - 2].t); break;
-        case 'WFNO': e = isFinite(P.wfno) ? P.wfno - v : 1e3; break;
-        case 'MAG': e = P.mag - v; break;
-        case 'IMH': e = P.imgH - v; break;
-        case 'DIST': { const fc = fieldCurves(M, 2); e = Math.max(0, Math.abs(fc.dist[1]) - v); break; }
-      }
-      res.push(wt * e);
+    // operands
+    const ctx = { sd: sdCache && sdCache[ci] ? sdCache[ci] : null };
+    cons.forEach((c, k) => {
+      if (!opOn(c, ci)) return;
+      let v; try { v = opValue(M, ctx, c); } catch (e) { v = NaN; }
+      if (det && det.vals[k] == null) det.vals[k] = v;
+      const wt = c.w == null ? 1 : Math.max(0, +c.w);
+      push(wt * opResidual(c, v), 'o', k);
     });
     if (B.on !== false) {
-      const sd = sdCache && sdCache[ci] ? sdCache[ci] : autoSD(M);
+      const sd = ctx.sd || (ctx.sd = autoSD(M));
       const bw = B.w == null ? 10 : B.w;
       for (let i = 1; i < M.N - 1; i++) {
         if (M.s[i].mirror || M.s[i + 1].mirror) continue;
@@ -840,15 +934,16 @@ function meritResiduals(sys, opts, sdCache, wantDetail) {
         const ct = M.s[i].t;
         const ctMin = glass ? (B.gct ?? 1) : (B.act ?? 0);
         const etMin = glass ? (B.get ?? 0.5) : (B.aet ?? 0);
-        res.push(bw * Math.max(0, ctMin - ct));
+        push(bw * Math.max(0, ctMin - ct), 'bounds');
         if (i < M.N - 2 || glass) {
           const et = edgeThick(M, sd, i);
-          res.push(et === et ? bw * Math.max(0, etMin - et) : bw * 10);
+          push(et === et ? bw * Math.max(0, etMin - et) : bw * 10, 'bounds');
         }
       }
     }
   }
-  if (wantDetail) return { res, rms: spotW ? Math.sqrt(spotSS / spotW) : NaN, failed };
+  if (!res.length) res.push(0);
+  if (wantDetail) return { res, rms: spotW ? Math.sqrt(spotSS / spotW) : NaN, failed, det };
   return res;
 }
 function ss(r) { let s = 0; for (const v of r) s += v * v; return s; }
@@ -864,6 +959,23 @@ function solveLin(A, b) {
   const x = new Array(n);
   for (let i = n - 1; i >= 0; i--) { let s = b[i]; for (let j = i + 1; j < n; j++) s -= A[i][j] * x[j]; x[i] = s / A[i][i]; }
   return x;
+}
+
+// random kick for the global search: size ~ scale × a typical change of each variable
+function perturbVars(sys, vars, scale, rnd) {
+  rnd = rnd || Math.random;
+  const g = () => { let u = 0; for (let i = 0; i < 4; i++) u += rnd(); return (u - 2) * 1.732; };  // ~N(0,1)
+  vars.forEach(v => {
+    const x = getVar(sys, v);
+    let d;
+    if (v.k === 'c') d = (Math.abs(x) * 0.3 + 0.003) * scale;
+    else if (v.k === 't' || v.k === 'm') d = (Math.abs(x) * 0.25 + 0.3) * scale;
+    else if (v.k === 'k') d = 0.5 * scale;
+    else d = (Math.abs(x) * 0.5 + (v.k === 'd' ? 5 : 1e-9)) * scale;
+    let y = x + d * g();
+    if ((v.k === 't' || v.k === 'm') && x >= 0 && y < 0) y = Math.abs(y) * 0.2;
+    setVar(sys, v, y);
+  });
 }
 
 class Optimizer {
@@ -1047,7 +1159,7 @@ function zmxExport(sys, ci) {
 const API = {
   D2R, MAT, resolveMat, glassInfo, modelFn, clone, normalize, build, cfgCount, paraxial, pTrace, marginalStart, chiefStart, maxField,
   trace, makeAimer, rayTo, hexPupil, autoSD, spot, rayFan, fieldCurves, opdFan, wavefrontStats, mtf, seidel, layoutRays,
-  sagAt, edgeThick, collectVars, getVar, setVar, Optimizer, meritResiduals, CON_TYPES, zmxImport, zmxExport, decodeZmx
+  sagAt, edgeThick, collectVars, getVar, setVar, Optimizer, meritResiduals, CON_TYPES, OPS, opValue, perturbVars, zmxImport, zmxExport, decodeZmx
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Optics = API;
 })(typeof self !== 'undefined' ? self : this);

@@ -194,3 +194,26 @@ table.t{border-collapse:collapse;width:100%;font-size:14px}
 .ai-in textarea{width:100%;resize:vertical;min-height:56px}
 .ai-in .row{display:flex;align-items:center;gap:8px}
 .ai-in label{display:flex;align-items:center;gap:6px}
+/* merit function editor */
+.mfe{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.mfe .op{padding:8px 10px;border-bottom:1px solid var(--line)}
+.mfe .op:last-child{border-bottom:0}
+.mfe .op.off>div{opacity:.5}
+.mfe .dflt{background:color-mix(in srgb,var(--line) 35%,transparent)}
+.mfe .l1,.mfe .l2{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mfe .l1{flex-wrap:nowrap}
+.mfe .dt{flex:1;min-width:0}
+.mfe .l2{margin-top:6px;padding-left:28px;row-gap:6px}
+.mfe .no{color:var(--mute);min-width:20px;font-size:13px}
+.mfe .sp{flex:0 1 auto}
+.mfe .opsel{flex:1 1 0;min-width:0;max-width:420px}
+.mfe .pp{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--mute)}
+.mfe .pp input{width:54px}
+.mfe .pp .tgi{width:84px}
+.mfe .ms{color:var(--ink,inherit);font-weight:600}
+.mfe .vp{margin-left:auto;display:inline-flex;gap:8px;align-items:baseline;white-space:nowrap}
+.mfe .val{font-variant-numeric:tabular-nums}
+.mfe .pc{min-width:52px;text-align:right;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums}
+.mfe input[type=checkbox]{width:18px;height:18px;margin:0}
+.mfe .warn{color:#c0392b;font-size:13px;margin-right:auto}
+.mfe button{padding:0 10px;min-width:34px}

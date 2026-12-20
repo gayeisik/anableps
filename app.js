@@ -274,30 +274,67 @@ function mcHTML() {
 }
 
 /* ---- Optimization ---- */
+const MSYM = { '=': '=', '<': '≤', '>': '≥', 'a<': '|·| ≤' };
+const PLAB = { s: 'Surf', s2: 'to', fi: 'Field', wl: 'λ', py: 'Py' };
+function opDefaults(t) {
+  const d = O.OPS[t] || {}, N = sys.surfaces.length, o = {};
+  (d.p || []).forEach(k => { o[k] = k === 's' ? (/^(REAY|RAID)$/.test(t) ? N - 1 : SEI_T.test(t) ? 0 : 1) : k === 's2' ? N - 2 : k === 'fi' ? (t === 'RSCE' ? 0 : 1) : k === 'wl' ? 0 : k === 'py' ? 1 : 0; });
+  return o;
+}
+const SEI_T = /^(SPHA|COMA|ASTI|FCUR|SDIS|AXCL|LACL)$/;
+function opNow(c, ctx) {
+  if (!M || M.err.length) return NaN;
+  let m = M;
+  if (c.cfg != null && c.cfg !== '' && c.cfg !== 'all' && sys.mc && +c.cfg !== (sys.mc.active || 0)) { try { m = O.build(sys, +c.cfg); ctx = {}; } catch (e) { return NaN; } }
+  try { return O.opValue(m, ctx, c); } catch (e) { return NaN; }
+}
+const fv = (v, u) => !isFinite(v) ? '—' : u === 'µm' ? v.toFixed(2) : Math.abs(v) >= 1e4 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(3) : String(+v.toPrecision(5));
 function optHTML() {
-  const o = sys.opt || {}, cons = o.cons || [], B = o.bounds || {};
+  const o = sys.opt || {}, cons = o.cons || [], B = o.bounds || {}, SP = o.spot || {};
   const vars = O.collectVars(sys), nc = O.cfgCount(sys);
   const vtxt = vars.map(v => v.k === 'c' ? 'R' + v.i : v.k === 't' ? 'T' + v.i : v.k === 'k' ? 'K' + v.i : v.k === 'a' ? 'A' + (4 + 2 * v.j) + '@' + v.i : v.k === 'd' ? 'DOE A' + (v.j + 1) + '@' + v.i : 'T' + sys.mc.surfs[v.j] + '/k' + (v.ci + 1)).join(', ');
-  const cfgOpt = (c) => nc > 1 ? `<select data-k="${c}"><option value="all">All</option>${sys.mc.cfgs.map((x, i) => `<option value="${i}">${i + 1}</option>`).join('')}</select>` : '';
-  const crow = cons.map((c, i) => `<tr><td><select data-k="ct:${i}:t">${Object.entries(O.CON_TYPES).map(([k, d]) => `<option value="${k}"${c.t === k ? ' selected' : ''}>${d.ad}</option>`).join('')}</select></td>
-     ${nc > 1 ? `<td>${cfgOpt('ct:' + i + ':cfg').replace(`value="${c.cfg ?? 'all'}"`, `value="${c.cfg ?? 'all'}" selected`)}</td>` : ''}
-     <td><input data-k="ct:${i}:v" value="${fmt(c.v)}" inputmode="decimal" enterkeyhint="next" style="width:90px"></td>
-     <td><input data-k="ct:${i}:w" value="${fmt(c.w ?? 1)}" inputmode="decimal" enterkeyhint="next" style="width:70px"></td>
-     <td class="r">${conNow(c)}</td>
-     <td><button data-do="cdel:${i}" aria-label="Delete">×</button></td></tr>`).join('');
-  const r = opRun;
+  // merit breakdown of the current design
+  let det = null, tot = 0;
+  if (M && !M.err.length && !opRun) {
+    try { det = O.meritResiduals(sys, { cons, bounds: B, spot: SP }, null, true); tot = det.res.reduce((a, v) => a + v * v, 0); } catch (e) { console.error(e); }
+  }
+  const pct = v => !det || !(tot > 0) ? '—' : !v ? '0' : v / tot < 1e-4 ? '<0.01' : (100 * v / tot).toFixed(v / tot < 0.01 ? 2 : 1);
+  const groups = {}; Object.entries(O.OPS).forEach(([k, d]) => (groups[d.g] = groups[d.g] || []).push([k, d]));
+  const opSel = (i, t) => `<select data-k="ct:${i}:t" class="opsel">${Object.entries(groups).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map(([k, d]) => `<option value="${k}"${t === k ? ' selected' : ''}>${d.zx} · ${esc(d.ad)}</option>`).join('')}</optgroup>`).join('')}</select>`;
+  const cfgSel = (i, c) => `<select data-k="ct:${i}:cfg"><option value="all">All</option>${sys.mc.cfgs.map((x, j) => `<option value="${j}"${String(c.cfg) === String(j) ? ' selected' : ''}>${j + 1}</option>`).join('')}</select>`;
+  const ctx = {};
+  const rows = cons.map((c, i) => {
+    const d = O.OPS[c.t] || { zx: c.t, ad: '?', m: '=', unit: '' };
+    const prm = (d.p || []).map(k => `<label class="pp">${PLAB[k]}<input data-k="ct:${i}:${k}" value="${fmt(c[k] ?? opDefaults(c.t)[k])}" inputmode="decimal" enterkeyhint="next"></label>`).join('');
+    const now = opNow(c, ctx);
+    return `<div class="op${c.off ? ' off' : ''}">
+      <div class="l1"><span class="no">${i + 1}</span><input type="checkbox" data-k="ct:${i}:on"${c.off ? '' : ' checked'} aria-label="Active">${opSel(i, c.t)}
+        <span class="sp"></span><button data-do="cup:${i}" aria-label="Move up"${i ? '' : ' disabled'}>↑</button><button data-do="cdel:${i}" aria-label="Delete">×</button></div>
+      <div class="l2">${prm}${nc > 1 ? `<label class="pp">Config${cfgSel(i, c)}</label>` : ''}
+        <label class="pp">Target <b class="ms">${MSYM[d.m]}</b><input data-k="ct:${i}:v" value="${fmt(c.v ?? 0)}" inputmode="decimal" enterkeyhint="next" class="tgi"></label>
+        <label class="pp">Weight<input data-k="ct:${i}:w" value="${fmt(c.w ?? 1)}" inputmode="decimal" enterkeyhint="next"></label>
+        <span class="vp"><span class="val">${fv(now, d.unit)} <span class="mute">${esc(d.unit)}</span></span><span class="pc">${c.off ? '' : pct(det ? det.det.ops[i] : 0) + '%'}</span></span></div></div>`;
+  }).join('');
+  const spotRow = `<div class="op dflt${SP.on === false ? ' off' : ''}">
+      <div class="l1"><span class="no">0</span><input type="checkbox" data-k="sp:on"${SP.on === false ? '' : ' checked'} aria-label="Active"><span class="dt"><b>Default</b> · RMS spot radius (centroid), all fields &amp; λ</span></div>
+      <div class="l2"><label class="pp">Target <b class="ms">=</b> 0</label><label class="pp">Weight<input data-k="sp:w" value="${fmt(SP.w ?? 1)}" inputmode="decimal" enterkeyhint="next"></label>
+        <span class="vp"><span class="val">${det ? um(det.rms) : '—'} <span class="mute">µm</span></span><span class="pc">${SP.on === false ? '' : pct(det ? det.det.spot : 0) + '%'}</span></span></div></div>`;
+  const bRow = B.on !== false && det && det.det.bounds > 0 ? `<div class="op dflt"><div class="l2"><span class="warn">Thickness limits below are violated</span><span class="pc">${pct(det.det.bounds)}%</span></div></div>` : '';
+  const r = opRun, glob = r && r.mode === 'global';
+  const merit = det ? Math.sqrt(tot / Math.max(1, det.res.length)) : NaN;
   return `<div class="optstat">
       <div><span>Variables</span><b class="big">${vars.length}</b></div>
-      <div><span>Merit</span><b class="big" id="oMerit">${r ? r.op.merit().toExponential(3) : '—'}</b></div>
-      <div><span>RMS spot (all)</span><b class="big" id="oRms">${r ? um(r.op.rms) : '—'}</b> <span>µm</span></div>
-      <div><span>Iteration</span><b class="big" id="oIt">${r ? r.op.iter : 0}</b></div>
+      <div><span>Merit</span><b class="big" id="oMerit">${r ? (glob ? r.bestMerit : r.op.merit()).toExponential(3) : isFinite(merit) ? merit.toExponential(3) : '—'}</b></div>
+      <div><span>RMS spot (all)</span><b class="big" id="oRms">${r ? um(glob ? r.bestRms : r.op.rms) : det ? um(det.rms) : '—'}</b> <span>µm</span></div>
+      <div><span>${glob ? 'Trials' : 'Iteration'}</span><b class="big" id="oIt">${r ? (glob ? r.trials : r.op.iter) : 0}</b></div>
     </div>
-    <div class="row">${r ? '<button class="pri" data-do="ostop">Stop</button>' : '<button class="pri" data-do="orun">Optimize</button><button data-do="ofocus">Quick focus</button>'}</div>
+    <div class="row">${r ? '<button class="pri" data-do="ostop">Stop</button>' : '<button class="pri" data-do="orun">Optimize</button><button data-do="oglob">Global search</button><button data-do="ofocus">Quick focus</button>'}</div>
+    ${glob ? '<p class="small">Global search keeps kicking the design to a random nearby start and re-optimizing; it keeps the best one found. It runs until you press Stop.</p>' : ''}
     <p class="small mute" style="margin-top:8px">${vars.length ? 'Variables: ' + esc(vtxt) : 'No variables yet. In the lens table, tap the <b>V</b> button next to a radius, thickness, conic or asphere coefficient.'}</p>
-    <p class="small mute">Merit: RMS spot radius (centroid reference) over all fields and wavelengths, by Gaussian quadrature (3 rings × 6 arms), plus constraints. Method: damped least squares. If you don't like the result, <b>Undo</b> brings the old design back.</p>
-    <h3>Constraints</h3>
-    ${cons.length ? `<div class="tw"><table class="t"><thead><tr><th>Type</th>${nc > 1 ? '<th>Config</th>' : ''}<th>Target</th><th>Weight</th><th class="r">Now</th><th></th></tr></thead><tbody>${crow}</tbody></table></div>` : '<p class="small mute">No constraints. Adding an EFL target is recommended; otherwise the optimizer may change the focal length.</p>'}
-    <div class="row" style="margin-top:8px"><button data-do="cadd">+ Add constraint</button></div>
+    <h3>Merit function</h3>
+    <div class="mfe">${spotRow}${rows}${bRow}</div>
+    <div class="row" style="margin-top:8px"><button data-do="cadd">+ Operand</button>${cons.length ? '<button data-do="ctgt">Targets ← current values</button>' : ''}</div>
+    <p class="small mute">Merit = √(Σ (weight × (value − target))² / count), damped least squares. ≥ and ≤ operands only count when violated. Surface numbers are as in the lens table; Field and λ count from 1 (0 = all fields / all λ for RSCE); Py is the normalized pupil y. Seidel operands with Surf 0 use the sum. Residual units: mm for lengths and spots, 0.1 wave, 0.01°. Without an EFL operand the optimizer may change the focal length. <b>Undo</b> brings the old design back.</p>
     <h3>Thickness limits</h3>
     <div class="det">
       <label>Apply<select data-k="bon"><option value="1"${B.on !== false ? ' selected' : ''}>Yes</option><option value="0"${B.on === false ? ' selected' : ''}>No</option></select></label>
@@ -307,17 +344,6 @@ function optHTML() {
       <label>Air min. edge<input data-k="b:aet" value="${fmt(B.aet ?? 0)}" inputmode="decimal" enterkeyhint="next"></label>
     </div>
     <p class="small mute">Gaps between mirrors are not limited.</p>`;
-}
-function conNow(c) {
-  if (!M || M.err.length) return '—';
-  let m = M, p = P;
-  if (c.cfg != null && c.cfg !== 'all' && sys.mc && +c.cfg !== (sys.mc.active || 0)) { try { m = O.build(sys, +c.cfg); p = O.paraxial(m); } catch (e) { return '—'; } }
-  switch (c.t) {
-    case 'EFL': return fx(p.efl); case 'TTL': return fx(p.ttl); case 'BFL': return fx(m.s[m.N - 2].t);
-    case 'WFNO': return fx(p.wfno); case 'MAG': return fx(p.mag, 4); case 'IMH': return fx(p.imgH, 3);
-    case 'DIST': try { return fx(O.fieldCurves(m, 2).dist[1]) + '%'; } catch (e) { return '—'; }
-  }
-  return '';
 }
 
 /* ---------- editor events ---------- */
@@ -372,7 +398,20 @@ $('ebody').addEventListener('change', e => {
     case 'mct': { const v = num(); if (v == null) return; commit(s => { s.mc.cfgs[i].t[+p[2]] = v; }); break; }
     case 'mcf': { const v = parseNum(val); commit(s => { s.mc.cfgs[i].fmax = v == null || Number.isNaN(v) ? null : v; }); break; }
     case 'mca': { const v = parseNum(val); commit(s => { s.mc.cfgs[i].ap = v == null || Number.isNaN(v) ? null : v; }); break; }
-    case 'ct': commit(s => { const c = s.opt.cons[i], f = p[2]; if (f === 't') c.t = val; else if (f === 'cfg') c.cfg = val === 'all' ? 'all' : +val; else c[f] = parseNum(val) ?? 0; }); break;
+    case 'ct': commit(s => {
+      const c = s.opt.cons[i], f = p[2];
+      if (f === 't') {
+        const old = O.OPS[c.t] || {}; c.t = val;
+        ['s', 's2', 'fi', 'wl', 'py'].forEach(k => delete c[k]); Object.assign(c, opDefaults(val));
+        if (/^(RSCE|RWCE)$/.test(val) || SEI_T.test(val)) c.v = 0;
+        else if ((O.OPS[val] || {}).m === '=' && M && !M.err.length) { const v = opNow(c, {}); if (isFinite(v)) c.v = +v.toPrecision(6); }
+        else if (old.m !== (O.OPS[val] || {}).m) c.v = 0;
+      }
+      else if (f === 'cfg') c.cfg = val === 'all' ? 'all' : +val;
+      else if (f === 'on') { if (el.checked) delete c.off; else c.off = true; }
+      else c[f] = parseNum(val) ?? 0;
+    }); break;
+    case 'sp': commit(s => { s.opt.spot = s.opt.spot || {}; if (p[1] === 'on') s.opt.spot.on = el.checked; else s.opt.spot.w = Math.max(0, parseNum(val) ?? 1); }); break;
     case 'bon': commit(s => { s.opt.bounds = s.opt.bounds || {}; s.opt.bounds.on = val === '1'; }); break;
     case 'b': commit(s => { s.opt.bounds = s.opt.bounds || {}; s.opt.bounds[p[1]] = parseNum(val) ?? 0; }); break;
   }
@@ -431,6 +470,9 @@ $('ebody').addEventListener('click', e => {
     case 'mcdel': if (sys.mc.cfgs.length <= 1) return toast('At least one configuration must remain'); commit(s => { s.mc.cfgs.splice(i, 1); s.mc.active = Math.min(s.mc.active || 0, s.mc.cfgs.length - 1); }); break;
     case 'cadd': commit(s => { s.opt.cons = s.opt.cons || []; s.opt.cons.push({ t: 'EFL', v: P && isFinite(P.efl) ? +P.efl.toFixed(3) : 50, w: 1 }); }); break;
     case 'cdel': commit(s => s.opt.cons.splice(i, 1)); break;
+    case 'cup': if (i > 0) commit(s => { const c = s.opt.cons; [c[i - 1], c[i]] = [c[i], c[i - 1]]; }); break;
+    case 'ctgt': commit(s => { const ctx = {}; s.opt.cons.forEach(c => { if ((O.OPS[c.t] || {}).m !== '=') return; const v = opNow(c, ctx); if (isFinite(v)) c.v = +v.toPrecision(6); }); }); break;
+    case 'oglob': startOpt('global'); break;
     case 'difon': {
       if (sel <= 0 || sel >= N - 1) return;
       const sd = SD && SD[sel] ? +SD[sel].toPrecision(3) : 10;
@@ -469,16 +511,47 @@ function startOpt(mode) {
   } else {
     vars = O.collectVars(work);
     if (!vars.length) return toast('No variables — mark them with the V buttons in the table');
-    opts = { cons: (work.opt.cons || []), bounds: work.opt.bounds || {} };
+    opts = { cons: (work.opt.cons || []), bounds: work.opt.bounds || {}, spot: work.opt.spot || {} };
   }
   let op;
   try { op = new O.Optimizer(work, opts, vars); } catch (e) { console.error(e); return toast('Optimization could not start'); }
   opRun = { op, before: JSON.stringify(sys), stop: false, best: op.f, noImp: 0, rms0: op.rms, mode, max: mode === 'focus' ? 30 : 400, last: 0, hist: [op.f] };
+  if (mode === 'global') Object.assign(opRun, { max: Infinity, trials: 0, bestSys: O.clone(work), bestF: op.f, bestRms: op.rms, bestMerit: op.merit(), f0: op.f, opts, vars, tIt: 0 });
   ui.e = mode === 'focus' ? ui.e : 'opt'; renderEdit();
   setTimeout(optLoop, 10);
 }
+// global search: local DLS until it stalls, keep the best, kick the best to a random nearby start, repeat
+function globLoop(r) {
+  const t0 = performance.now();
+  while (performance.now() - t0 < 60) {
+    let stalled = false;
+    try { r.op.step(); } catch (e) { console.error(e); stalled = true; }
+    r.tIt++;
+    if (r.op.f < r.best * (1 - 1e-7)) { r.best = r.op.f; r.noImp = 0; } else r.noImp++;
+    r.hist.push(r.op.f);
+    const H = r.hist; if (H.length > 10 && H[H.length - 11] - H[H.length - 1] < 1e-3 * H[H.length - 11]) stalled = true;
+    if (stalled || r.noImp >= 6 || r.tIt >= 80) {
+      if (r.op.f < r.bestF * (1 - 1e-6)) { r.bestF = r.op.f; r.bestSys = O.clone(r.op.sys); r.bestRms = r.op.rms; r.bestMerit = r.op.merit(); r.found = (r.found || 0) + 1; }
+      r.trials++;
+      const work = O.clone(r.bestSys), scale = [0.15, 0.4, 0.8, 1.5][r.trials % 4];
+      O.perturbVars(work, r.vars, scale);
+      try { r.op = new O.Optimizer(work, r.opts, r.vars); } catch (e) { r.op = new O.Optimizer(O.clone(r.bestSys), r.opts, r.vars); }
+      r.best = r.op.f; r.noImp = 0; r.hist = [r.op.f]; r.tIt = 0;
+      if (r.trials >= 500) { r.stop = true; break; }
+    }
+  }
+  const now = performance.now();
+  if (now - r.last > 400) {
+    r.last = now;
+    const keepAct = sys.mc ? sys.mc.active : 0;
+    sys = O.clone(r.bestSys); if (sys.mc) sys.mc.active = keepAct;
+    recompute();
+    const m = $('oMerit'); if (m) { m.textContent = r.bestMerit.toExponential(3); $('oRms').textContent = um(r.bestRms); $('oIt').textContent = r.trials; }
+  }
+}
 function optLoop() {
   const r = opRun; if (!r) return;
+  if (r.mode === 'global') { if (r.stop) return optFinish(); globLoop(r); setTimeout(optLoop, 0); return; }
   if (r.stop || r.op.iter >= r.max || r.noImp >= (r.mode === 'focus' ? 3 : 10)) return optFinish();
   const t0 = performance.now();
   while (performance.now() - t0 < 60) {
@@ -503,8 +576,9 @@ function optFinish() {
   const r = opRun; opRun = null;
   const keepAct = sys.mc ? sys.mc.active : 0;
   undo.push(r.before); redo.length = 0;
-  sys = O.normalize(O.clone(r.op.sys)); if (sys.mc) sys.mc.active = keepAct;
+  sys = O.normalize(O.clone(r.mode === 'global' ? r.bestSys : r.op.sys)); if (sys.mc) sys.mc.active = keepAct;
   persist(); recompute(); renderEdit();
+  if (r.mode === 'global') return toast('Global search: ' + r.trials + ' trials, ' + (r.found || 0) + ' improvements · merit ' + (Math.sqrt(r.f0 / Math.max(1, r.op.r.length))).toExponential(2) + ' → ' + r.bestMerit.toExponential(2) + ' · RMS ' + um(r.rms0) + ' → ' + um(r.bestRms) + ' µm');
   toast((r.mode === 'focus' ? 'Focus adjusted' : 'Optimization finished') + ': RMS ' + um(r.rms0) + ' → ' + um(r.op.rms) + ' µm (' + r.op.iter + ' iterations)');
 }
 
@@ -560,9 +634,13 @@ function renderAna() {
   readColors();
   document.querySelectorAll('#atabs button').forEach(b => b.classList.toggle('on', b.dataset.a === ui.a));
   const bar = $('abar'), body = $('abody');
-  if (!M || M.err.length) { bar.innerHTML = ''; body.innerHTML = `<div class="box" style="margin:12px">${M ? M.err.map(esc).join('<br>') : 'The system could not be computed.'}</div>`; return; }
+  if (!M || M.err.length) { bar.innerHTML = ''; bar.dataset.a = ''; body.innerHTML = `<div class="box" style="margin:12px">${M ? M.err.map(esc).join('<br>') : 'The system could not be computed.'}</div>`; return; }
+  // keep the bar alive while one of its inputs is being edited (the iPad keyboard resizes the page)
+  const keep = bar.dataset.a === ui.a && bar.contains(document.activeElement) && document.activeElement !== document.body;
+  const tgt = keep ? document.createElement('div') : bar;
+  bar.dataset.a = ui.a;
   try {
-    ({ layout: anaLayout, spot: anaSpot, fan: anaFan, opd: anaOpd, mtf: anaMtf, field: anaField, seidel: anaSeidel, data: anaData })[ui.a](bar, body);
+    ({ layout: anaLayout, spot: anaSpot, fan: anaFan, opd: anaOpd, mtf: anaMtf, field: anaField, seidel: anaSeidel, data: anaData })[ui.a](tgt, body);
   } catch (e) { console.error(e); body.innerHTML = `<div class="box" style="margin:12px">Analysis failed: ${esc(e.message)}</div>`; }
 }
 $('atabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ui.a = b.dataset.a; saveUI(); renderAna(); });
@@ -574,7 +652,7 @@ $('abar').addEventListener('change', e => {
 
 /* ---- Layout ---- */
 function anaLayout(bar, body) {
-  bar.innerHTML = `<label>Rays/field <input type="number" min="1" max="21" data-u="nrays" value="${ui.nrays}"></label><label><input type="checkbox" data-u="labels"${ui.labels ? ' checked' : ''}> Surface no.</label><button id="lReset">Fit</button>`;
+  bar.innerHTML = `<label>Rays/field <input type="number" min="1" max="21" enterkeyhint="done" data-u="nrays" value="${ui.nrays}"></label><label><input type="checkbox" data-u="labels"${ui.labels ? ' checked' : ''}> Surface no.</label><button id="lReset">Fit</button>`;
   body.innerHTML = `<div class="cv"><canvas id="lc" aria-label="Lens layout"></canvas></div><div class="hint">Drag: pan · pinch / wheel: zoom</div>`;
   $('lReset').onclick = () => { view = null; drawLayout(); };
   const c = $('lc'); bindPanZoom(c); drawLayout();
@@ -677,7 +755,7 @@ function bindPanZoom(c) {
 
 /* ---- Spot ---- */
 function anaSpot(bar, body) {
-  bar.innerHTML = `<label>Rings <input type="number" min="2" max="16" data-u="rings" value="${ui.rings}"></label><label>Scale (µm, 0=auto) <input type="number" min="0" data-u="spotScale" value="${ui.spotScale}"></label>`;
+  bar.innerHTML = `<label>Rings <input type="number" min="2" max="16" enterkeyhint="done" data-u="rings" value="${ui.rings}"></label><label>Scale (µm, 0=auto) <input type="number" min="0" enterkeyhint="done" data-u="spotScale" value="${ui.spotScale}"></label>`;
   const rings = Math.max(2, Math.min(16, ui.rings | 0 || 6));
   const sp = M.fields.map((f, i) => O.spot(M, i, rings));
   const airy = 1.22 * M.waves[M.prim] * 1e-3 * (isFinite(P.wfno) ? P.wfno : 1);
@@ -695,7 +773,7 @@ function fanCards(kind, data, scale, unit, conv) {
   return { mx, html: data.map((d, i) => `<div class="card wide"><h4>${fieldLabel(M.fields[i].v)}<span>left: tangential · right: sagittal</span></h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><canvas id="${kind}t${i}" style="aspect-ratio:1/1"></canvas><canvas id="${kind}s${i}" style="aspect-ratio:1/1"></canvas></div></div>`).join('') };
 }
 function anaFan(bar, body) {
-  bar.innerHTML = `<label>Scale (µm, 0=auto) <input type="number" min="0" data-u="fanScale" value="${ui.fanScale}"></label>`;
+  bar.innerHTML = `<label>Scale (µm, 0=auto) <input type="number" min="0" enterkeyhint="done" data-u="fanScale" value="${ui.fanScale}"></label>`;
   const data = M.fields.map((f, i) => O.rayFan(M, i, 41));
   const { mx, html } = fanCards('rf', data, ui.fanScale, 'µm', 1000);
   body.innerHTML = legendWaves() + `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))">${html}</div><p class="small mute" style="padding:0 12px">Vertical axis: transverse ray error at the image (µm), relative to the primary chief ray. Horizontal axis: normalized pupil coordinate.</p>`;
@@ -705,7 +783,7 @@ function anaFan(bar, body) {
   });
 }
 function anaOpd(bar, body) {
-  bar.innerHTML = `<label>Scale (waves, 0=auto) <input type="number" min="0" step="0.1" data-u="opdScale" value="${ui.opdScale}"></label>`;
+  bar.innerHTML = `<label>Scale (waves, 0=auto) <input type="number" min="0" step="0.1" enterkeyhint="done" data-u="opdScale" value="${ui.opdScale}"></label>`;
   const data = M.fields.map((f, i) => O.opdFan(M, i, 41));
   const ws = M.fields.map((f, i) => O.wavefrontStats(M, i, 20));
   const mx = ui.opdScale > 0 ? ui.opdScale : absMax(data.flatMap(d => [...d.T, ...d.S])) * 1.1;
@@ -718,7 +796,7 @@ function anaOpd(bar, body) {
 }
 /* ---- MTF ---- */
 function anaMtf(bar, body) {
-  bar.innerHTML = `<label>Max frequency (lp/mm, 0=auto) <input type="number" min="0" data-u="mtfMax" value="${ui.mtfMax}"></label><label>Sampling <select data-u="mtfGrid"><option value="32"${ui.mtfGrid != 64 ? ' selected' : ''}>32×32</option><option value="64"${ui.mtfGrid == 64 ? ' selected' : ''}>64×64</option></select></label>`;
+  bar.innerHTML = `<label>Max frequency (lp/mm, 0=auto) <input type="number" min="0" enterkeyhint="done" data-u="mtfMax" value="${ui.mtfMax}"></label><label>Sampling <select data-u="mtfGrid"><option value="32"${ui.mtfGrid != 64 ? ' selected' : ''}>32×32</option><option value="64"${ui.mtfGrid == 64 ? ' selected' : ''}>64×64</option></select></label>`;
   const grid = ui.mtfGrid == 64 ? 64 : 32;
   const res = M.fields.map((f, i) => O.mtf(M, i, { grid, maxF: ui.mtfMax }));
   let fmax = ui.mtfMax;
@@ -1013,6 +1091,12 @@ function metricsOf(s) {
   if (O.cfgCount(s) > 1) out.configs = s.mc.cfgs.map((c, ci) => { try { const mm = O.build(s, ci); return { name: c.name, efl: mm.err.length ? null : r(O.paraxial(mm).efl, 3) }; } catch (e) { return { name: c.name, efl: null }; } });
   return out;
 }
+function meritText(s) {
+  const o = s.opt || {}, c = (o.cons || []).filter(x => !x.off && O.OPS[x.t]);
+  if (!c.length && !(o.spot && o.spot.on === false)) return '';
+  return '\nMerit function: ' + (o.spot && o.spot.on === false ? 'default RMS spot off' : 'default RMS spot (weight ' + (o.spot && o.spot.w != null ? o.spot.w : 1) + ')') +
+    c.map(x => { const d = O.OPS[x.t]; return '; ' + d.zx + '(' + (d.p || []).map(k => k + '=' + (x[k] ?? '')).join(',') + ') ' + MSYM[d.m] + ' ' + x.v + ' w=' + (x.w ?? 1); }).join('');
+}
 function designText(s) {
   const S = s.surfaces, N = S.length;
   const lines = S.map((x, i) => {
@@ -1028,7 +1112,7 @@ function designText(s) {
     '\nWavelengths um: ' + s.waves.map((w, i) => w.l + (i === s.prim ? '*' : '')).join(', ') + '\nRay aiming: ' + (s.rayAim ? 'real' : 'paraxial') +
     (s.mc ? '\nMulti-config: varying thickness of surfaces ' + s.mc.surfs.join(',') + ' — ' + s.mc.cfgs.map(c => c.name + ' [' + c.t.map(v => fmt(v)).join(', ') + ']').join('; ') + ' (active: ' + ((s.mc.active || 0) + 1) + ')' : '') +
     (s.notes ? '\nDesigner notes: ' + s.notes.slice(0, 400) : '') +
-    '\nSurfaces (index, radius, thickness to next, material after surface):\n' + lines.join('\n');
+    '\nSurfaces (index, radius, thickness to next, material after surface):\n' + lines.join('\n') + meritText(s);
 }
 function applyChanges(base, ch) {
   ch = ch || {};
